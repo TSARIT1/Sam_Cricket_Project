@@ -482,25 +482,7 @@ public class CricketController {
     @PostMapping("/matches")
     public ResponseEntity<?> createMatch(@RequestBody CricketMatchDTO req){
         try {
-            Team team1= teamRepository.findByName(req.getTeam1())
-                    .orElseThrow(()->new RuntimeException("Team1 not found"));
-
-            Team team2=teamRepository.findByName(req.getTeam2())
-                    .orElseThrow(()->new RuntimeException("Team2 not found"));
-
-            CricketMatch match = new CricketMatch();
-
-            match.setTeam1(team1);
-            match.setTeam2(team2);
-            match.setScore1(req.getScore1());
-            match.setScore2(req.getScore2());
-            match.setOvers1(req.getOvers1());
-            match.setOvers2(req.getOvers2());
-            match.setPrediction(req.getPrediction());
-            match.setStatus(req.getStatus());
-
-            CricketMatch saved = cricketService.saveMatch(match);
-            return ResponseEntity.ok(saved);
+            return new ResponseEntity<>(cricketService.createMatch(req),HttpStatus.CREATED);
         }
         catch (Exception e){
             e.printStackTrace();
@@ -621,6 +603,7 @@ public class CricketController {
             BallByBall ball = cricketService.addBall(matchId, delivery);
             return ResponseEntity.ok(ball);
         } catch (RuntimeException e) {
+            e.printStackTrace();;
             return ResponseEntity.badRequest().body(e.getMessage());
         }
     }
@@ -696,9 +679,7 @@ public class CricketController {
 
     // Player performance endpoint
     @GetMapping("/matches/{matchId}/players/{playerId}/performance")
-    public ResponseEntity<?> getPlayerPerformance(
-            @PathVariable Long matchId, 
-            @PathVariable Long playerId) {
+    public ResponseEntity<?> getPlayerPerformance(@PathVariable Long matchId, @PathVariable Long playerId) {
         try {
             Object performance = cricketService.getPlayerPerformance(matchId, playerId);
             return ResponseEntity.ok(performance);
@@ -789,11 +770,22 @@ public class CricketController {
         }
     }
 
+    @PostMapping("/field-position-movements")
+    public ResponseEntity<?> savePosition(@RequestBody FieldPositionMovementDTO dto){
+        try{
+            fieldPositionService.savePositionMovement(dto);
+            return ResponseEntity.ok().build();
+        }
+        catch (Exception e){
+            return ResponseEntity.badRequest().body(Map.of("error", "Error processing ball delivery: " + e.getMessage()));
+        }
+    }
+
     // Ball Delivery Endpoints
-    @PostMapping("/ball-delivery")
-    public ResponseEntity<?> processBallDelivery(@RequestBody BallDeliveryRequest delivery) {
+    @PostMapping("matches/{matchId}/ball-delivery")
+    public ResponseEntity<?> processBallDelivery(@PathVariable Long matchId, @RequestBody BallDeliveryRequest delivery) {
         try {
-            BallByBall ball = cricketService.addBall(0L, delivery); // Using 0L as placeholder matchId
+            BallByBall ball = cricketService.addBall(matchId, delivery); // Using 0L as placeholder matchId
             return ResponseEntity.ok(ball);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", "Error processing ball delivery: " + e.getMessage()));

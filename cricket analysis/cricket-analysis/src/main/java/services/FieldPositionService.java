@@ -303,6 +303,28 @@ public class FieldPositionService {
         return analysis;
     }
 
+    public void savePositionMovement(FieldPositionMovementDTO dto){
+        CricketMatch match = matchRepository.findById(dto.getMatchId())
+                .orElseThrow(()-> new RuntimeException("Match not found"));
+
+        Player player = playerRepository.findById(dto.getPlayerId())
+                .orElseThrow(()-> new RuntimeException("Player not found"));
+
+        FieldPositionMovement pos = new FieldPositionMovement();
+        pos.setMatch(match);
+        pos.setPlayer(player);
+        pos.setFromPosition(dto.getFromPosition());
+        pos.setToPosition(dto.getToPosition());
+        pos.setBallNumber(dto.getBallNumber());
+        pos.setOverNumber(dto.getOverNumber());
+        pos.setMovementType(dto.getMovementType());
+        pos.setTimestamp(dto.getTimestamp() != null ? dto.getTimestamp() : LocalDateTime.now());
+
+        fieldPositionMovementRepository.save(pos);
+
+
+    }
+
     // Template class for field positions
     private static class FieldPositionTemplate {
         private final String name;

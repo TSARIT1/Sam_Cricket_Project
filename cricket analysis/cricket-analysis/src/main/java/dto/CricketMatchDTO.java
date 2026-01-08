@@ -1,17 +1,12 @@
 package dto;
 
-import entity.Team;
-import jakarta.persistence.Column;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-
 public class CricketMatchDTO {
 
-    private String team1;
+    private String team1Country;
 
-    private String team2;
+    private String team2Country;
 
-    private String status;
+    private String matchStatus;
 
     private String score1;
 
@@ -23,25 +18,65 @@ public class CricketMatchDTO {
 
     private Integer prediction;
 
-    public String getStatus() {
-        return status;
+    private String matchLevel;
+
+    private String matchType;
+
+    private int overs;
+
+    private boolean team1IsInternational;
+
+    private boolean team2IsInternational;
+
+    private String team1State;
+
+    private String team2State;
+
+    private String venue;
+
+    public String getVenue() {return venue;}
+    public void setVenue(String venue) {this.venue = venue;}
+
+    public String getMatchLevel() {return matchLevel;}
+    public void setMatchLevel(String matchLevel) {this.matchLevel = matchLevel;}
+
+    public String getMatchType() {return matchType;}
+    public void setMatchType(String matchType) {this.matchType = matchType;}
+
+    public int getOvers() {return overs;}
+    public void setOvers(int overs) {this.overs = overs;}
+
+    public boolean isTeam1IsInternational() {return team1IsInternational;}
+    public void setTeam1IsInternational(boolean team1IsInternational) {this.team1IsInternational = team1IsInternational;}
+
+    public boolean isTeam2IsInternational() {return team2IsInternational;}
+    public void setTeam2IsInternational(boolean team2IsInternational) {this.team2IsInternational = team2IsInternational;}
+
+    public String getTeam1State() {return team1State;}
+    public void setTeam1State(String team1State) {this.team1State = team1State;}
+
+    public String getTeam2State() {return team2State;}
+    public void setTeam2State(String team2State) {this.team2State = team2State;}
+
+    public String getMatchStatus() {
+        return matchStatus;
     }
-    public void setStatus(String status){
-        this.status=status;
+    public void setMatchStatus(String status){
+        this.matchStatus=status;
     }
 
-    public String getTeam1() {
-        return team1;
+    public String getTeam1Country() {
+        return team1Country;
     }
-    public void setTeam1(String team1) {
-        this.team1 = team1;
+    public void setTeam1Country(String team1Country) {
+        this.team1Country = team1Country;
     }
 
-    public String getTeam2() {
-        return team2;
+    public String getTeam2Country() {
+        return team2Country;
     }
-    public void setTeam2(String team2){
-        this.team2=team2;
+    public void setTeam2Country(String team2Country){
+        this.team2Country = team2Country;
     }
 
     public Double getOvers1() {

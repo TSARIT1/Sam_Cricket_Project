@@ -1,6 +1,7 @@
 package dto;
 
 public class BallDeliveryRequest {
+    //private Long matchId;
     private Integer innings;
     private Integer over;
     private Integer ball;
@@ -23,8 +24,9 @@ public class BallDeliveryRequest {
     // Constructors
     public BallDeliveryRequest() {}
     
-    public BallDeliveryRequest(Integer innings, Integer over, Integer ball, Long bowlerId, 
+    public BallDeliveryRequest(Integer innings, Integer over, Integer ball, Long bowlerId,
                              Long batsmanId, Integer runs, Boolean isWicket, String wicketType) {
+        //this.matchId = matchId;
         this.innings = innings;
         this.over = over;
         this.ball = ball;
@@ -36,6 +38,10 @@ public class BallDeliveryRequest {
     }
     
     // Getters and Setters with defaults
+//    public Long getMatchId() {return matchId;}
+//
+//    public void setMatchId(Long matchId) {this.matchId = matchId;}
+
     public Integer getInnings() { return innings != null ? innings : 1; }
     public void setInnings(Integer innings) { this.innings = innings; }
     

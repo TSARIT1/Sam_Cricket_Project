@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
+
 @Table(name = "player_statistics")
 public class PlayerStatistics {
     @Id

@@ -31,6 +31,98 @@ public class CricketService {
     private BallByBallRepository ballByBallRepository;
 
     // Start match with validation
+//    @Transactional
+//    public CricketMatch createMatch(CricketMatchDTO req){
+//        Team team1= teamRepository.findByName(req.getTeam1Country())
+//                .orElseThrow(()->new RuntimeException("Team1 not found"));
+//
+//        Team team2=teamRepository.findByName(req.getTeam2Country())
+//                .orElseThrow(()->new RuntimeException("Team2 not found"));
+//
+//        CricketMatch match = new CricketMatch();
+//
+//        match.setTeam1(team1);
+//        match.setTeam2(team2);
+//        match.setTeam1Country(team1.getName());
+//        match.setTeam2Country(team2.getName());
+//        match.setScore1(req.getScore1());
+//        match.setScore2(req.getScore2());
+//        match.setOvers1(req.getOvers1());
+//        match.setOvers2(req.getOvers2());
+//        match.setPrediction(req.getPrediction());
+//        match.setStatus(req.getMatchStatus());
+//        match.setMatchType(req.getMatchType());
+//
+//        System.out.println("Match status: "+req.getMatchStatus());
+//
+//        if(req.getMatchStatus().equalsIgnoreCase("completed")) {
+//            String arr1[] = match.getScore1().split("/");
+//            String arr2[] = match.getScore2().split("/");
+//
+//            match.setTeam1Score(Integer.parseInt(arr1[0]));
+//            match.setTeam1Wickets(Integer.parseInt(arr1[1]));
+//            match.setTeam1Overs(req.getOvers1());
+//
+//            match.setTeam2Score(Integer.parseInt(arr2[0]));
+//            match.setTeam2Wickets(Integer.parseInt(arr2[1]));
+//            match.setTeam2Overs(req.getOvers2());
+//
+//            completeMatch(match);
+//        }
+//        return matchRepository.save(match);
+//    }
+
+    private void handleSimulationMatch(CricketMatchDTO dto, CricketMatch match) {
+
+        match.setMatchType(dto.getMatchType());
+        match.setOvers(dto.getOvers());
+        match.setMatchLevel(dto.getMatchLevel());
+        match.setVenue(dto.getVenue());
+
+        match.setTeam1Country(dto.getTeam1Country());
+        match.setTeam2Country(dto.getTeam2Country());
+
+        match.setTeam1State(dto.isTeam1IsInternational() ? null : dto.getTeam1State());
+        match.setTeam2State(dto.isTeam2IsInternational() ? null : dto.getTeam2State());
+
+        match.setMatchStatus("SCHEDULED");
+    }
+
+    private void handleManualMatch(CricketMatchDTO dto, CricketMatch match) {
+
+        match.setScore1(dto.getScore1());
+        match.setScore2(dto.getScore2());
+        match.setOvers1(dto.getOvers1());
+        match.setOvers2(dto.getOvers2());
+        match.setPrediction(dto.getPrediction());
+
+        match.setMatchStatus(
+                dto.getMatchStatus() != null ? dto.getMatchStatus() : "DRAFT"
+        );
+    }
+
+    @Transactional
+    public CricketMatch createMatch(CricketMatchDTO dto) {
+
+        CricketMatch match = new CricketMatch();
+
+
+        boolean isSimulationMatch = dto.getVenue() != null && dto.getOvers() != 0;
+        boolean isManualMatch = dto.getScore1() != null || dto.getScore2() != null;
+
+        if (isSimulationMatch) {
+            handleSimulationMatch(dto, match);
+        }
+        else if (isManualMatch) {
+            handleManualMatch(dto, match);
+        }
+        else {
+            throw new IllegalArgumentException("Invalid match payload");
+        }
+
+        return matchRepository.save(match);
+    }
+
     @Transactional
     public CricketMatch startMatch(Long matchId, Long tossWinnerId, String tossDecision) {
         CricketMatch match = matchRepository.findById(matchId)
@@ -86,6 +178,38 @@ public class CricketService {
     // Add a ball delivery
     @Transactional
     public BallByBall addBall(Long matchId, BallDeliveryRequest delivery) {
+        CricketMatch match = matchRepository.findById(matchId)
+                .orElseThrow(() -> new RuntimeException("Match not found with ID: " + matchId));
+
+        // Normalize frontend 0-based values
+        if (delivery.getBall() != null && delivery.getBall() == 0) {
+            delivery.setBall(match.getCurrentBall() + 1);
+        }
+
+        if (delivery.getOver() != null && delivery.getOver() == 0) {
+            delivery.setOver(match.getCurrentOver());
+        }
+
+        if(delivery.getInnings() == null){
+            delivery.setInnings(match.getCurrentInnings());
+        }
+
+        if(delivery.getBall() == 0 && match.getCurrentBall() == 0){
+            delivery.setBall(1);
+        }
+
+        int nextBall = match.getCurrentBall() + 1;
+        int nextOver = match.getCurrentOver();
+
+        if (nextBall > 6) {
+            nextBall = 1;
+            nextOver++;
+        }
+
+        delivery.setBall(nextBall);
+        delivery.setOver(nextOver);
+        delivery.setInnings(match.getCurrentInnings());
+
         validateBallDeliveryRequest(delivery);
 
         // Use a matchId-based exists check to avoid needing the entity instance here
@@ -97,8 +221,7 @@ public class CricketService {
                     ", ball " + delivery.getBall());
         }
 
-        CricketMatch match = matchRepository.findById(matchId)
-                .orElseThrow(() -> new RuntimeException("Match not found with ID: " + matchId));
+        match.setMatchStatus("LIVE");
 
         if (!"LIVE".equals(match.getMatchStatus())
                 && !"INNINGS1".equals(match.getMatchStatus())
@@ -124,6 +247,16 @@ public class CricketService {
                 (Objects.equals(delivery.getOver(), match.getCurrentOver()) && delivery.getBall() <= match.getCurrentBall())) {
             throw new RuntimeException("Invalid ball progression. Current: " + match.getCurrentOver() + "." + match.getCurrentBall() +
                     ", Received: " + delivery.getOver() + "." + delivery.getBall());
+        }
+
+        if (!Boolean.TRUE.equals(delivery.getIsExtra())) {
+
+            if (delivery.getBall() == 6) {
+                match.setCurrentOver(match.getCurrentOver() + 1);
+                match.setCurrentBall(0);
+            } else {
+                match.setCurrentBall(delivery.getBall());
+            }
         }
 
         match.setCurrentOver(delivery.getOver());
@@ -297,7 +430,9 @@ public class CricketService {
             if (Boolean.TRUE.equals(delivery.getIsWicket())) {
                 match.setTeam1Wickets((match.getTeam1Wickets() != null ? match.getTeam1Wickets() : 0) + 1);
             }
-            double currentOvers = delivery.getOver() + (delivery.getBall() / 6.0);
+            int completedOvers = delivery.getOver();;
+            int ball = delivery.getBall();
+            double currentOvers = completedOvers + (ball / 10.0);
             match.setTeam1Overs(Math.round(currentOvers * 10.0) / 10.0);
         } else {
             match.setTeam2Score((match.getTeam2Score() != null ? match.getTeam2Score() : 0) + totalRuns);
@@ -363,8 +498,8 @@ public class CricketService {
             }
         }
 
-        updatePlayerStatistics(match);
-        savePlayerStatistics(match);
+//        updatePlayerStatistics(match);
+//        savePlayerStatistics(match);
 
         System.out.println("Match completed: " + match.getMatchResult());
         return matchRepository.save(match);
@@ -535,6 +670,25 @@ public class CricketService {
                 .orElseThrow(() -> new RuntimeException("Match not found with ID: " + matchId));
         return ballByBallRepository.findByMatchOrderByInningsAscOverAscBallAsc(match);
     }
+
+//    public List<BallByBall> getBallsByMatch(Long matchId){
+//        List<BallByBall> balls = ballByBallRepository.findByMatchId(matchId);
+//        return balls.stream().map(ball -> {
+//            BallByBallDTO dto = new BallByBallDTO();
+//            dto.setId(ball.getId());
+//            dto.setOverNumber(ball.getOver());
+//            dto.setRuns(ball.getRuns());
+//            dto.setIsWicket(ball.getIsWicket());
+//            dto.setWicket_type(ball.getWicketType());
+//            dto.setIsExtra(ball.getIsExtra());
+//            dto.setExtraType(ball.getExtraType());
+//            dto.setExtraRuns(ball.getExtraRuns());
+//            dto.setBatsmanId(ball.getBatsman().getId());
+//            dto.setBowlerId(ball.getBowler().getId());
+//            dto.setTimeStamp(ball.getTimestamp());
+//            return dto;
+//        }).toList();
+//    }
 
     public List<PartnershipData> getPartnershipAnalysis(Long matchId) {
         List<BallByBall> balls = getBallByBallData(matchId);

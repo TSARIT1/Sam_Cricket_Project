@@ -1,5 +1,6 @@
 package services;
 
+import com.itextpdf.text.Font;
 import entity.*;
 import com.itextpdf.text.*;
 import com.itextpdf.text.pdf.PdfPCell;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Service;
 
 import repository.BallByBallRepository;
 import repository.CricketMatchRepository;
+import repository.FieldPositionMovementRepository;
 
 import java.io.ByteArrayOutputStream;
 import java.time.format.DateTimeFormatter;
@@ -26,6 +28,9 @@ public class ReportService {
 
     @Autowired
     private BallByBallRepository ballByBallRepository;
+
+    @Autowired
+    private FieldPositionMovementRepository fieldPositionMovementRepository;
 
     // PDF Report Generation
     public byte[] generateMatchPdfReport(Long matchId) {
@@ -55,6 +60,9 @@ public class ReportService {
             // Ball-by-Ball Commentary
             addCommentary(document, match);
 
+            // Fielding Movements
+            addFieldingMovements(document, match);
+
             document.close();
             return baos.toByteArray();
         } catch (Exception e) {
@@ -62,6 +70,48 @@ public class ReportService {
         }
     }
 
+    private void addFieldingMovements(Document document, CricketMatch match)
+            throws DocumentException {
+
+        List<FieldPositionMovement> movements =
+                fieldPositionMovementRepository.findByMatchIdOrderByTimestampDesc(match.getId());
+
+        if (movements.isEmpty()) {
+            return;
+        }
+
+        Paragraph title = new Paragraph(
+                "Fielding Movements",
+                FontFactory.getFont(FontFactory.HELVETICA_BOLD, 14)
+        );
+        title.setSpacingBefore(20);
+        title.setSpacingAfter(10);
+        document.add(title);
+
+        PdfPTable table = new PdfPTable(6);
+        table.setWidthPercentage(100);
+        table.setSpacingBefore(5);
+
+        Font headerFont = new Font(Font.FontFamily.HELVETICA,12,Font.BOLD);
+
+        table.addCell(new PdfPCell(new Phrase("Over", headerFont)));
+        table.addCell(new PdfPCell(new Phrase("Ball", headerFont)));
+        table.addCell(new PdfPCell(new Phrase("Player", headerFont)));
+        table.addCell(new PdfPCell(new Phrase("From", headerFont)));
+        table.addCell(new PdfPCell(new Phrase("To", headerFont)));
+        table.addCell(new PdfPCell(new Phrase("Type", headerFont)));
+
+        for (FieldPositionMovement m : movements) {
+            String over = String.valueOf(m.getOverNumber().intValue());
+            table.addCell(over);
+            table.addCell(String.valueOf(m.getBallNumber()));
+            table.addCell(m.getPlayer().getFirstName());
+            table.addCell(m.getFromPosition());
+            table.addCell(m.getToPosition());
+            table.addCell(m.getMovementType());
+        }
+        document.add(table);
+    }
     private void addMatchInfo(Document document, CricketMatch match) throws DocumentException {
         com.itextpdf.text.Font headerFont = new com.itextpdf.text.Font(com.itextpdf.text.Font.FontFamily.HELVETICA, 12, com.itextpdf.text.Font.BOLD);
         com.itextpdf.text.Font normalFont = new com.itextpdf.text.Font(com.itextpdf.text.Font.FontFamily.HELVETICA, 10, com.itextpdf.text.Font.NORMAL);
@@ -82,7 +132,7 @@ public class ReportService {
         addTableCell(table, match.getMatchDate() != null ? match.getMatchDate().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")) : "TBD", normalFont);
 
         addTableCell(table, "Teams:", normalFont);
-        String teams = (match.getTeam1() != null ? match.getTeam1().getName() : "TBD") + " vs " + (match.getTeam2() != null ? match.getTeam2().getName() : "TBD");
+        String teams = (match.getTeam1Country() != null ? match.getTeam1Country() : "TBD") + " vs " + (match.getTeam2Country() != null ? match.getTeam2Country() : "TBD");
         addTableCell(table, teams, normalFont);
 
         addTableCell(table, "Toss:", normalFont);

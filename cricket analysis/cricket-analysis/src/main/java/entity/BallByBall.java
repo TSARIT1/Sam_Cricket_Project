@@ -1,5 +1,6 @@
 package entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -10,6 +11,7 @@ import java.time.LocalDateTime;
                 @Index(name = "idx_match_innings_over_ball", columnList = "match_id, innings, over_number, ball")
         }
 )
+@JsonIgnoreProperties({"matchId"})
 public class BallByBall {
 
     @Id

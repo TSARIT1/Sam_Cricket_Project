@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
+
 @Table(name = "field_position_movements")
 public class FieldPositionMovement {
     @Id
