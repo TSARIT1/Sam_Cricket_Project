@@ -1,3 +1,6 @@
+import {useMatch} from "./MatchContext";
+
+
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Box,
@@ -674,16 +677,25 @@ const mockPlayers = [
 ];
 
 // Enhanced Video Game Style Cricket Simulation Component
-const EnhancedCricketSimulation = ({enabled}) => {
+const EnhancedCricketSimulation = ({enabled, onBack}) => {
   if(!enabled) return null;
   console.log("Enhanced Cricket Simulation Loaded");
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   
   // Enhanced state management
+  const {match, setMatch} = useState();
+
+
+  const [isMatchStarted, setIsMatchStarted] = React.useState(false);
+  const [score, setScore] = React.useState(0);
+  const [wickets, setWickets] = React.useState(0);
+  const [over, setOver] = React.useState(0);
+  const [ball, setBall] = React.useState(0);
+
   const [matchStatus, setMatchStatus] = useState('stopped');
-  // const [currentOver, setCurrentOver] = useState(0);
-  // const [currentBall, setCurrentBall] = useState(0);
+  const [currentOver, setCurrentOver] = useState(0);
+  const [currentBall, setCurrentBall] = useState(0);
   const [matchTime, setMatchTime] = useState(0);
   const [selectedTeam, setSelectedTeam] = useState('teamA');
   const [activeTab, setActiveTab] = useState(0);
@@ -699,13 +711,13 @@ const EnhancedCricketSimulation = ({enabled}) => {
   const [connectionRetries, setConnectionRetries] = useState(0);
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'info' });
   
+  
   // Enhanced video game features
   const [graphicsQuality, setGraphicsQuality] = useState('high');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
   const [cameraViews, setCameraViews] = useState(['main', 'close', 'field', 'aerial']);
   const [currentCamera, setCurrentCamera] = useState('main');
-  const [showTrajectory, setShowTrajectory] = useState(true);
   const [playerAnimations, setPlayerAnimations] = useState({});
   const [matchSpeed, setMatchSpeed] = useState(2000);
 
@@ -814,6 +826,7 @@ const EnhancedCricketSimulation = ({enabled}) => {
   }, []);
 
   // Enhanced ball simulation with trajectory data
+
   const simulateBall = () => {
     const outcomes = [
       { outcome: 0, weight: 30, description: 'Dot ball', trajectory: generateTrajectory('defensive') },
@@ -1262,10 +1275,10 @@ const EnhancedCricketSimulation = ({enabled}) => {
               {matchConfig.teams[selectedTeam].name}
             </Typography>
             <Typography variant="h4" color="primary">
-              {matchConfig.teams[selectedTeam].score}/{matchConfig.teams[selectedTeam].wickets}
+              {match?.score?.run ?? 0}/{match?.score?.wickets ?? 0}
             </Typography>
             <Typography variant="body2">
-              Overs: {currentOver}.{currentBall} | RR: {matchStats.runRate}
+              Overs: {match?.score?.overs ?? 0}.{match?.score?.balls ?? 0} | RR: {matchStats.runRate}
             </Typography>
           </Box>
         </Box>
@@ -1338,6 +1351,15 @@ const EnhancedCricketSimulation = ({enabled}) => {
           animation: 'pulse 15s ease-in-out infinite alternate'
         }}
       />
+
+      <Box sx={{ mb: 2 }}>
+        <Button
+          variant="outlined"
+          onClick={onBack}
+        >
+          ← Back
+        </Button>
+      </Box>
       
       <Box sx={{ position: 'relative', zIndex: 1, p: isMobile ? 1 : 3 }}>
         {/* Header */}

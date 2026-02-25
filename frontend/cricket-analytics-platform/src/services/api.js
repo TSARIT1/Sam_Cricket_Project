@@ -78,6 +78,7 @@ export const cricketAPI = {
   searchTeams: (query) => api.get('/teams/search', { params: { query } }),
 
   // Match endpoints
+  getLiveMatches: () => api.get('/matches/live'),
   getMatches: () => api.get('/matches'),
   getMatch: (id) => api.get(`/matches/${id}`),
   createMatch: (match) => api.post('/matches', match),
@@ -94,12 +95,17 @@ export const cricketAPI = {
   getMatchCommentary: (matchId) => api.get(`/matches/${matchId}/commentary`),
   addBall: (matchId, ball) => api.post(`/matches/${matchId}/ball`, ball),
   getBallByBallData: (matchId) => api.get(`/matches/${matchId}/balls`),
+  deleteBall: (ballId) => api.delete(`/matches/deleteBall/${ballId}`),
+  editBall: (matchId, ballId, payload) => api.put(`/matches/${matchId}/balls/${ballId}`, payload),
+  switchInnings: (matchId) => api.post(`/matches/${matchId}/switch-innings`),
 
   // Analysis endpoints
   getMatchScorecard: (matchId) => api.get(`/matches/${matchId}/scorecard`),
   getPartnershipAnalysis: (matchId) => api.get(`/matches/${matchId}/partnerships`),
   getRunRateAnalysis: (matchId) => api.get(`/matches/${matchId}/runrate`),
   getPlayerPerformance: (matchId, playerId) => api.get(`/matches/${matchId}/players/${playerId}/performance`),
+  getFieldRecommendations: (over) => api.get(`analysis/recommendations`, { params: { over } }),
+  getBowlingSummary: (matchId) => api.get(`/matches/${matchId}/bowler-summary`),
 
   // Report endpoints
   generatePdfReport: (matchId) => api.get(`/matches/${matchId}/report/pdf`, { responseType: 'blob' }),

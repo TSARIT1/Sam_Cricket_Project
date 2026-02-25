@@ -59,7 +59,8 @@ const menuItems = [
   { text: 'Teams', icon: <TeamsIcon />, path: '/teams' },
   { text: 'Players', icon: <PlayerIcon />, path: '/players' },
   { text: 'Match Analysis', icon: <AnalysisIcon />, path: '/analysis' },
-  { text: 'Field Positions', icon: <SportsCricket />, path: '/field-positions' },
+  // { text: 'Field Positions', icon: <SportsCricket />, path: '/field-positions' },
+  // { text: 'Match Simulation', icon: <PlayArrow />, path: '/match-management' },
   { text: 'Reports', icon: <ReportsIcon />, path: '/reports' },
 ];
 

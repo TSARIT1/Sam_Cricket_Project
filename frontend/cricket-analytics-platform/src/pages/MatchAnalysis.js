@@ -50,6 +50,8 @@ import {
 } from 'recharts';
 import axios from 'axios';
 
+import { cricketAPI } from '../services/api';
+
 // Mock data for offline mode
 const mockMatches = [
   {
@@ -98,13 +100,13 @@ const mockPartnershipData = [
   { partnership: 'Joe Root & Ben Stokes', runs: 85, balls: 65, runRate: 7.85, balls: 65 }
 ];
 
-const mockBowlingAnalysis = [
-  { bowler: 'Jasprit Bumrah', overs: 4.0, maidens: 0, runs: 28, wickets: 3, economy: 7.0 },
-  { bowler: 'Mohammed Shami', overs: 4.0, maidens: 0, runs: 32, wickets: 2, economy: 8.0 },
-  { bowler: 'Ravindra Jadeja', overs: 4.0, maidens: 1, runs: 24, wickets: 1, economy: 6.0 },
-  { bowler: 'Pat Cummins', overs: 4.0, maidens: 0, runs: 35, wickets: 2, economy: 8.75 },
-  { bowler: 'Mitchell Starc', overs: 4.0, maidens: 0, runs: 38, wickets: 1, economy: 9.5 }
-];
+// const mockBowlingAnalysis = [
+//   { bowler: 'Jasprit Bumrah', overs: 4.0, maidens: 0, runs: 28, wickets: 3, economy: 7.0 },
+//   { bowler: 'Mohammed Shami', overs: 4.0, maidens: 0, runs: 32, wickets: 2, economy: 8.0 },
+//   { bowler: 'Ravindra Jadeja', overs: 4.0, maidens: 1, runs: 24, wickets: 1, economy: 6.0 },
+//   { bowler: 'Pat Cummins', overs: 4.0, maidens: 0, runs: 35, wickets: 2, economy: 8.75 },
+//   { bowler: 'Mitchell Starc', overs: 4.0, maidens: 0, runs: 38, wickets: 1, economy: 9.5 }
+// ];
 
 const mockBallByBallData = [
   { over: 1, ball: 1, runs: 4, batsman: { displayName: 'Rohit Sharma' }, bowler: { displayName: 'Pat Cummins' }, isWicket: false, commentary: 'Beautiful cover drive for four!' },
@@ -124,8 +126,10 @@ const MatchAnalysis = () => {
   const [partnershipData, setPartnershipData] = useState([]);
   const [bowlingAnalysis, setBowlingAnalysis] = useState([]);
   const [ballByBallData, setBallByBallData] = useState([]);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [bowlingSummary, setBowlingSummary] = useState([]); 
+  const [loadingBowling, setLoadingBowling] = useState(false);
 
   // Fetch matches on component mount
   useEffect(() => {
@@ -139,26 +143,27 @@ const MatchAnalysis = () => {
     }
   }, [selectedMatch, activeTab, overRange]);
 
-  const fetchMatches = async () => {
-    try {
-      setLoading(true);
-      const response = await axios.get('/api/cricket/matches');
-      setMatches(response.data);
-      if (response.data.length > 0) {
-        setSelectedMatch(response.data[0].id);
-      }
-    } catch (err) {
-      console.error('Error fetching matches:', err);
-      // Fallback to mock data for offline mode
-      setMatches(mockMatches);
-      if (mockMatches.length > 0) {
-        setSelectedMatch(mockMatches[0].id);
-      }
-      setError('Backend server not available. Using demo data instead.');
-    } finally {
-      setLoading(false);
+ const fetchMatches = async () => {
+  try {
+    setLoading(true);
+
+    const response = await cricketAPI.getLiveMatches();
+
+    const data = Array.isArray(response.data) ? response.data : [];
+
+    setMatches(data);
+
+    if (data.length > 0) {
+      setSelectedMatch(Number(data[0].id));
     }
-  };
+
+  } catch (err) {
+    console.error('Error fetching live matches:', err);
+    setMatches([]);
+  } finally {
+    setLoading(false);
+  }
+};
 
   const fetchAnalysisData = async () => {
     if (!selectedMatch) return;
@@ -177,7 +182,7 @@ const MatchAnalysis = () => {
       switch (activeTab) {
         case 0: // Run Rate
           try {
-            const runRateResponse = await axios.post('/api/cricket/matches/analysis/run-rate', analysisRequest);
+            const runRateResponse = await cricketAPI.getRunRateAnalysis(selectedMatch);
             setRunRateData(runRateResponse.data);
           } catch (err) {
             console.error('Error fetching run rate data:', err);
@@ -197,11 +202,12 @@ const MatchAnalysis = () => {
 
         case 2: // Bowling
           try {
-            const bowlingResponse = await axios.post('/api/cricket/matches/analysis/bowling', analysisRequest);
-            setBowlingAnalysis(bowlingResponse.data);
+            const bowlingResponse = await cricketAPI.getBowlingSummary(selectedMatch);
+
+            setBowlingAnalysis(bowlingResponse.data || []);
           } catch (err) {
-            console.error('Error fetching bowling data:', err);
-            setBowlingAnalysis(mockBowlingAnalysis);
+            console.error("Error fetching bowling data:", err);
+            setBowlingAnalysis([]);
           }
           break;
 
@@ -225,6 +231,8 @@ const MatchAnalysis = () => {
       setLoading(false);
     }
   };
+
+  const filteredRunRateData = runRateData.filter((item) => item.over >= overRange[0] && item.over <= overRange[1]);
 
   const getAnalysisType = (tabIndex) => {
     switch (tabIndex) {
@@ -277,6 +285,7 @@ const MatchAnalysis = () => {
     );
   }
 
+
   return (
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
@@ -318,7 +327,7 @@ const MatchAnalysis = () => {
               >
                 {matches.map(match => (
                   <MenuItem key={match.id} value={match.id}>
-                    {match.team1?.name} vs {match.team2?.name} - {new Date(match.matchDate).toLocaleDateString()}
+                    {match.team1Name} vs {match.team2Name} 
                   </MenuItem>
                 ))}
               </Select>
@@ -343,8 +352,6 @@ const MatchAnalysis = () => {
           <Tab icon={<Timeline />} label="Run Rate" />
           <Tab icon={<BarChart />} label="Partnerships" />
           <Tab icon={<PieChart />} label="Bowling" />
-          <Tab icon={<Map />} label="Field Analysis" />
-          <Tab icon={<SportsCricket />} label="Ball by Ball" />
         </Tabs>
       </Paper>
 
@@ -363,7 +370,7 @@ const MatchAnalysis = () => {
               </Typography>
               {runRateData.length > 0 ? (
                 <ResponsiveContainer width="100%" height="90%">
-                  <LineChart data={runRateData}>
+                  <LineChart data={filteredRunRateData}>
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis 
                       dataKey="over" 
@@ -533,10 +540,10 @@ const MatchAnalysis = () => {
                     <TableBody>
                       {bowlingAnalysis.map((bowler, index) => (
                         <TableRow key={index}>
-                          <TableCell>{bowler.bowler}</TableCell>
-                          <TableCell align="right">{bowler.overs?.toFixed(1)}</TableCell>
+                          <TableCell>{bowler.bowlerName}</TableCell>
+                          <TableCell align="right">{(Number(bowler.overs).toFixed(1) || 0)}</TableCell>
                           <TableCell align="right">{bowler.maidens}</TableCell>
-                          <TableCell align="right">{bowler.runs}</TableCell>
+                          <TableCell align="right">{bowler.totalRuns}</TableCell>
                           <TableCell align="right">
                             <Chip label={bowler.wickets} color="success" size="small" />
                           </TableCell>
@@ -577,7 +584,7 @@ const MatchAnalysis = () => {
                       cx="50%"
                       cy="50%"
                       labelLine={false}
-                      label={({ bowler, wickets }) => `${bowler}: ${wickets}`}
+                      label={({ bowlerName, wickets }) => `${bowlerName}: ${wickets}`}
                       outerRadius={120}
                       fill="#8884d8"
                       dataKey="wickets"
@@ -600,82 +607,6 @@ const MatchAnalysis = () => {
             </Paper>
           </Grid>
         </Grid>
-      )}
-
-      {activeTab === 3 && (
-        <Paper sx={{ p: 3, textAlign: 'center', height: 400 }}>
-          <Typography variant="h6" gutterBottom fontWeight="bold">
-            Field Placement Analysis
-          </Typography>
-          <Typography color="text.secondary">
-            Field visualization and analysis coming soon...
-          </Typography>
-          {/* Add field visualization component here */}
-        </Paper>
-      )}
-
-      {activeTab === 4 && (
-        <Paper sx={{ p: 3 }}>
-          <Typography variant="h6" gutterBottom fontWeight="bold">
-            Ball by Ball Commentary
-          </Typography>
-          {ballByBallData.length > 0 ? (
-            <TableContainer>
-              <Table>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Over</TableCell>
-                    <TableCell>Ball</TableCell>
-                    <TableCell>Runs</TableCell>
-                    <TableCell>Batsman</TableCell>
-                    <TableCell>Bowler</TableCell>
-                    <TableCell>Type</TableCell>
-                    <TableCell>Commentary</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {ballByBallData.map((ball, index) => (
-                    <TableRow key={index}>
-                      <TableCell>{ball.over}</TableCell>
-                      <TableCell>{ball.ball}</TableCell>
-                      <TableCell>
-                        <Chip
-                          label={ball.runs}
-                          size="small"
-                          sx={{
-                            bgcolor: getBallColor(ball),
-                            color: 'white',
-                            fontWeight: 'bold',
-                          }}
-                        />
-                      </TableCell>
-                      <TableCell>{getBatsmanName(ball)}</TableCell>
-                      <TableCell>{getBowlerName(ball)}</TableCell>
-                      <TableCell>
-                        <Chip
-                          label={getBallType(ball)}
-                          size="small"
-                          variant="outlined"
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" color="text.secondary">
-                          {ball.commentary || 'No commentary available'}
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          ) : (
-            <Box display="flex" justifyContent="center" alignItems="center" height="200px">
-              <Typography color="text.secondary">
-                No ball-by-ball data available for the selected match and over range
-              </Typography>
-            </Box>
-          )}
-        </Paper>
       )}
     </Box>
   );

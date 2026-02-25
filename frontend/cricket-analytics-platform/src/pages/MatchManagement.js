@@ -1,7 +1,12 @@
-import { useParams } from 'react-router-dom';
-import axios from "axios";
+import {useMatch} from "./MatchContext";
+import EnhancedCricketSimulation from "./EnhancedCricketSimulation";
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+
+import { useParams } from 'react-router-dom';
+import axios, { all } from "axios";
+import { resolveFieldingStats } from './FieldPositions';
+
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Box,
   Paper,
@@ -122,6 +127,7 @@ import {
 } from '@mui/icons-material';
 import FieldPositions from './FieldPositions';
 import { cricketAPI } from '../services/api';
+import { objectShallowCompare } from '@mui/x-data-grid/hooks/utils/useGridSelector';
 
 // Enhanced mock data with more realistic players and teams
 const mockPlayers = [
@@ -190,30 +196,137 @@ const popularVenues = [
   'JSCA International Stadium, Ranchi'
 ];
 
+const calculateScoreboard = (balls) => {
+  if(!Array.isArray(balls)) balls = [];
+
+  let runs = 0;
+  let legalBalls = 0;
+  let wickets = 0;
+
+  balls.forEach(ball => {
+    runs += (ball.runs || 0) + (ball.extraRuns || 0);
+
+    if (ball.isWicket) wickets++;
+
+    if (
+      !ball.isExtra ||
+      (ball.extraType !== "NO_BALL" && ball.extraType !== "WIDE")
+    ) {
+      legalBalls++;
+    }
+  });
+
+  const overs = Math.floor(legalBalls / 6);
+  const ballsInOver = legalBalls % 6;
+
+  return {
+    runs,
+    wickets,
+    legalBalls,
+    overs,
+    ballsInOver,
+  };
+};
+
+const COMMENTARY_TEMPLATES = {
+  0: ["Dot ball.", "Good length delivery.", "Defended solidly."],
+  1: ["Comfortable single.", "Quick run taken."],
+  2: ["Well run two.", "Placed into the gap for two."],
+  3: ["Three runs! Excellent running."],
+  4: ["FOUR! Cracking shot.", "Driven beautifully to the boundary."],
+  6: ["SIX! Massive hit.", "That’s gone miles!"],
+  W: ["OUT! What a wicket.", "Gone! Big breakthrough."],
+  WD: ["Wide ball.", "Too wide from the bowler."],
+  NB: ["No ball! Free hit coming up."],
+};
+
 const MatchManagement = () => {
+  useEffect(() => {
+    console.log("MatchManagement component mounted");
+    return () => console.log("MatchManagement component unmounted");
+  },[]);
+  const {
+  matchId,
+  setMatchId,
+  matchData,
+  setMatchData,
+  backendPlayers,
+  setBackendPlayers,
+  backendOnline,
+  setBackendOnline,
+  connectionRetries,
+  setConnectionRetries,
+  hasLoadedBackend,
+  setHasLoadedBackend,
+  loadBackendData,
+  matchStatus, setMatchStatus,
+  currentOver, setCurrentOver,
+  currentBall, setCurrentBall,
+  score, setScore,
+  team1Players, setTeam1Players,
+  team2Players, setTeam2Players,
+  balls, setBalls,
+  battingOrder, setBattingOrder,
+  bowlingOrder, setBowlingOrder,
+  manualBall, setManualBall,
+  currentInnings, setCurrentInnings,
+  viewInnings, setViewInnings
+} = useMatch();
+
+  const {match, setMatch} = useState();
+
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const isTablet = useMediaQuery(theme.breakpoints.down('lg'));
-  
 
   // Enhanced state management
-  const [matchStatus, setMatchStatus] = useState('stopped');
-  const [currentOver, setCurrentOver] = useState(0);
-  const [currentBall, setCurrentBall] = useState(0);
+  // const [matchStatus, setMatchStatus] = useState('stopped');
+  // const [currentOver, setCurrentOver] = useState(0);
+  // const [currentBall, setCurrentBall] = useState(0);
+
+  const [innings1, setInnings1] = useState(null);
+  const [innings2, setInnings2] = useState(null); 
+
+  const [innings, setInnings] = useState({
+    1: {
+      teamKey: 'teamA',
+      runs: 0,
+      wickets: 0,
+      balls: 0,
+      boundaries: 0,
+      completed: false
+    },
+    2: {
+      teamKey: 'teamB',
+      runs: 0,
+      wickets: 0,
+      balls: 0,
+      boundaries: 0,
+      completed: false
+    }
+  });
+  //const [currentInnings, setCurrentInnings] = useState(1);
+  
+
+  const activeInnings = innings?.[viewInnings];
+  
+
+  const activeTeamKey = innings?.[currentInnings]?.teamKey ?? null;
+
   const [matchTime, setMatchTime] = useState(0);
   const [selectedTeam, setSelectedTeam] = useState('teamA');
   const [activeTab, setActiveTab] = useState(0);
   const [availablePlayers, setAvailablePlayers] = useState([]);
   const [teamPerformance, setTeamPerformance] = useState({});
-  const [backendPlayers, setBackendPlayers] = useState([]);
+  // const [backendPlayers, setBackendPlayers] = useState([]);          
   const [backendTeams, setBackendTeams] = useState([]);
   const [backendMatches, setBackendMatches] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [backendOnline, setBackendOnline] = useState(false);
+  // const [backendOnline, setBackendOnline] = useState(false);
   const hasLoadedRef = useRef(false); 
   const [checkingBackend, setCheckingBackend] = useState(true);
-  const [connectionRetries, setConnectionRetries] = useState(0);
+  // const [connectionRetries, setConnectionRetries] = useState(0);
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'info' });
   const [tourMode, setTourMode] = useState(false);
   const [advancedMode, setAdvancedMode] = useState(false);
@@ -222,8 +335,12 @@ const MatchManagement = () => {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
 
-  const [team1Players, setTeam1Players] = useState([]);
-  const [team2Players, setTeam2Players] = useState([]);
+  // const [team1Players, setTeam1Players] = useState([]);
+  // const [team2Players, setTeam2Players] = useState([]);
+  // const [batTeam, setBattingTeam] = useState('India');
+  // const [fieldTeam, setFieldingTeam] = useState('Australia');
+  const [battingTeamPlayers, setBattingTeamPlayers] = useState([]);
+  const [bowlingTeamPlayers, setBowlingTeamPlayers] = useState([]);
 
   const [manualBatsman, setManualBatsman] = useState('');
   const [manualBowler, setManualBowler] = useState('');
@@ -231,16 +348,22 @@ const MatchManagement = () => {
 
   const [matchMode, setMatchMode] = useState('MANUAL');
 
-  const [matchId, setMatchId] = useState(null);
+  // const [matchId, setMatchId] = useState(null);
 
   const [fieldingMovements, setFieldingMovements] = useState([]);
 
-  const [balls, setBalls] = useState([]);
+  // const [balls, setBalls] = useState([]);
   const [ballsLoading, setBallsLoading] = useState(false);
 
-  ////////////
+  const [inningsData, setInningsData] = useState({1:[], 2:[]});
+
   const [legalBalls, setLegalBalls] = useState(0);
   const [editingBallId, setEditingBallId] = useState(null);
+  
+
+  //Ball Trejactory
+  const trejactoryCacheRef = useRef({});
+   const pitchCacheRef = useRef({});
 
   // Enhanced match configuration with more options
   const [matchConfig, setMatchConfig] = useState({
@@ -292,6 +415,23 @@ const MatchManagement = () => {
     }
   });
 
+  // Commentary system
+  function getRandomCommentary(outcome) {
+  const options =
+    COMMENTARY_TEMPLATES[outcome] || ["Interesting delivery."];
+  return options[Math.floor(Math.random() * options.length)];
+}
+
+function buildCommentaryEntry(ballData) {
+  return {
+    ball: `${ballData.over}.${ballData.ball}`,
+    batsman: ballData.batsman?.name ?? "Batsman",
+    bowler: ballData.bowler?.name ?? "Bowler",
+    text: getRandomCommentary(ballData.outcome),
+    timestamp: ballData.timestamp ?? new Date().toLocaleTimeString(),
+  };
+}
+
   //////////
   const allPlayers = [...(matchConfig?.teams?.teamA?.players || []), ...(matchConfig?.teams?.teamB?.players || [])];
 
@@ -324,42 +464,71 @@ const MatchManagement = () => {
   });
 
   // Enhanced fielding positions state
+  const [fieldData, setFieldData] = useState({ currentPosition: [] });
+
   const [fieldingData, setFieldingData] = useState({
-    teamA: [],
-    teamB: [],
-    currentPositions: {},
-    fieldingStrategies: {
-      teamA: 'standard',
-      teamB: 'standard'
-    }
+    1: {
+      teamKey: 'teamB',
+      positions: []
+    },
+    2: {
+      teamKey: 'teamA',
+      positions: []
+    },
   });
 
   // Enhanced batting and bowling lineups
-  const [battingOrder, setBattingOrder] = useState({
-    teamA: [],
-    teamB: []
-  });
+  // const [battingOrder, setBattingOrder] = useState({
+  //   teamA: [],
+  //   teamB: []
+  // });
 
-  const [bowlingOrder, setBowlingOrder] = useState({
-    teamA: [],
-    teamB: []
-  });
+  // const [bowlingOrder, setBowlingOrder] = useState({
+  //   teamA: [],
+  //   teamB: []
+  // });
 
-  const [manualBall, setManualBall] = useState({
-    batsman: '',
-    bowler: '',
-    outcome: 0,
-    description: '',
-  });
+  // const [manualBall, setManualBall] = useState({
+  //   batsman: '',
+  //   bowler: '',
+  //   outcome: 0,
+  //   description: '',
+  // });
 
   //////////////////
+  const fieldingPositions = [
+    'Slip', 'Gully', 'Point', 'Cover', 'Mid-off', 'Mid-on', 'Mid-wicket', 'Square Leg',
+    'Third Man', 'Fine Leg', 'Deep Point', 'Deep Cover', 'Long Off', 'Long On',
+    'Deep Mid-wicket', 'Deep Square Leg', 'Silly Point', 'Short Leg', 'Leg Slip',
+    'Deep Extra Cover', 'Deep Fine Leg', 'Straight Hit', 'Cow Corner'
+  ];
+
   const [currentDelivery, setCurrentDelivery] = useState({over: null, ball: null})
   const [deliveryCount, setDeliveryCount] = useState(0);
   const [ballByBall, setBallByBall] = useState([]);
 
-  const [score, setScore] = useState(0);
+  // const [score, setScore] = useState(0);
   const [wickets, setWickets] = useState(0);
   const [overs, setOvers] = useState("0.0");
+  const [RunRate1, setRunRate] = useState(0); 
+  const [projected1, setProjected] = useState(0);
+
+  const [teamStats, setTeamStats] = useState({
+    teamA: { runs: 0, wickets: 0, balls: 0, boundaries: 0 },
+    teamB: { runs: 0, wickets: 0, balls: 0, boundaries: 0 },
+  });
+
+  //////////////FieldStats
+  const [fieldingStats, setFieldingStats] = useState({
+    innerFielders: 0,
+    outerFielders: 0,
+    totalFielders: 0,
+    positionChanges: 0,
+    currentScenrio: "POWERPLAY"
+  });
+
+  // const [matchData, setMatchData] = useState(null);
+  const isLegalBall = (ball) => !ball.isExtra || (ball.extraType !== "NB" || ball.extraType !=="WD" || ball.extraType !=="NO_BALL" || ball.extraType !=="WIDE");
 
   // Enhanced commentary system
   const [commentary, setCommentary] = useState([]);
@@ -369,8 +538,155 @@ const MatchManagement = () => {
   const audioContextRef = useRef(null);
 
   ////////////////////////
-  const battingTeam = matchConfig.currentInnings === 1 ? matchConfig.teams.teamA.players : matchConfig.teams.teamB.players;
-  const bowlingTeam = matchConfig.currentInnings === 1 ? matchConfig.teams.teamB.players : matchConfig.teams.teamA.players;
+  const handlePositionUpdate = async(movement) => {
+    await cricketAPI.calculateFieldPositionMovement(movement);
+    console.log("UPDATED FIELDING DATA ",fieldingData.currentPositions);
+
+    setFieldingData(prev => ({
+      ...prev, currentPosition: prev.currentPosition.map(p => p.player.id === movement.playerId ? {...p, position: movement.to} : p)
+    }));
+  };
+
+  const switchInnings = async () => {
+  const nextInnings = currentInnings + 1;
+
+  try {
+    await cricketAPI.switchInnings(matchId);
+  } catch (err) {
+    console.error("Failed to switch innings in backend", err);
+    return; // stop if backend fails
+  }
+
+  // blockAutoSave.current = false;
+
+  setInnings(prev => {
+    const updated = { ...prev };
+    updated[currentInnings] = {
+      ...updated[currentInnings],
+      completed: true
+    };
+    return updated;
+  });
+
+  setCurrentInnings(prev => {
+    const next = prev === 1 ? 2 : 1;
+    setViewInnings(next);
+    return next;
+  });
+
+  setManualBall({
+    batsman: "",
+    bowler: "",
+    outcome: "0"
+  });
+
+  setInningsData(prev => {
+  const updated = { ...prev };
+
+  if (updated[currentInnings]) {
+    updated[currentInnings] = [...updated[currentInnings]];
+  }
+
+  if (!updated[nextInnings]) {
+    updated[nextInnings] = [];
+  }
+
+  return updated;
+});
+};
+
+useEffect(() => {
+  if(!battingTeam?.length || !bowlingTeam?.length) return;
+
+  setManualBall({
+    batsman: battingTeam[0]?.id || "",
+    bowler: bowlingTeam[0]?.id || "",
+    outcome: 0
+  });
+}, [currentInnings]);
+
+useEffect(() => {
+  const battingKey = innings[currentInnings].teamKey;
+  const bowlingKey = battingKey === 'teamA' ? 'teamB' : 'teamA';
+  setBattingTeamPlayers(matchConfig.teams[battingKey].players);
+  setBowlingTeamPlayers(matchConfig.teams[bowlingKey].players);
+}, [currentInnings]);
+
+  useEffect(() => {
+  let legalBalls = 0;
+  let totalRuns = 0;
+
+  const updatedStats = {
+    teamA: { runs: 0, wickets: 0, balls: 0, boundaries: 0 },
+    teamB: { runs: 0, wickets: 0, balls: 0, boundaries: 0 },
+  };
+
+  ballByBall.forEach(ball => {
+    const team = selectedTeam;
+    if (!updatedStats[team]) return;
+
+    const runsThisBall =
+      (ball.runs || 0) + (ball.extraRuns || 0);
+
+    updatedStats[team].runs += runsThisBall;
+    totalRuns += runsThisBall;
+
+    if(ball.runs === 4 || ball.runs === 6){
+      updatedStats[team].boundaries +=1;
+    }
+
+    if (ball.isWicket) {
+      updatedStats[team].wickets += 1;
+    }
+
+    const isLegal =
+      !ball.isExtra ||
+      (ball.extraType !== "NO_BALL" && ball.extraType !== "WIDE" && ball.extraType !== "NB" && ball.extraType !== "WD");
+
+    if (isLegal) {
+      updatedStats[team].balls += 1;
+      legalBalls += 1;
+    }
+  });
+
+  setTeamStats(updatedStats);
+
+  const overs = `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+  setOvers(overs);
+
+  const runRate =
+    legalBalls > 0 ? ((totalRuns / legalBalls) * 6).toFixed(2) : 0;
+  setRunRate(runRate);
+
+  const TOTAL_BALLS = 120;
+  const projected =
+    legalBalls > 0
+      ? Math.round((totalRuns / legalBalls) * TOTAL_BALLS)
+      : 0;
+  setProjected(projected);
+
+}, [ballByBall, selectedTeam]);
+
+
+
+useEffect(() => {
+  const summary = calculateScoreboard(ballByBall);
+
+  setScore(`${summary.runs}/${summary.wickets}`);
+  setOvers(`${summary.overs}.${summary.ballsInOver}`);
+  setRunRate(
+    summary.legalBalls > 0
+      ? (summary.runs / (summary.overs + summary.ballsInOver / 6)).toFixed(2)
+      : "0.00"
+  );
+}, [ballByBall]);
+
+  ////////////////////////
+  // const battingTeam = matchConfig.currentInnings === 1 ? matchConfig.teams.teamA.players : matchConfig.teams.teamB.players;
+  // const bowlingTeam = matchConfig.currentInnings === 1 ? matchConfig.teams.teamB.players : matchConfig.teams.teamA.players;
+
+  const battingTeam = currentInnings === 1 ? team1Players : team2Players;
+  const bowlingTeam = currentInnings === 1 ? team2Players : team1Players;
   const overBall = `${currentOver}.${currentBall}`;
 
   const activeTeam = backendTeams?.teamA?.name===matchConfig.teams.teamA.name ? backendTeams?.teamA : backendTeams?.teamB?.name===matchConfig.teams.teamB.name ? backendTeams?.teamB : null;  
@@ -378,17 +694,39 @@ const MatchManagement = () => {
   const availablePlayer = activeTeam?.player || [];
   const filterExistingPlayers = (backendPlayers || []).filter(p => p.team === matchConfig.teams[playerDialog.team]?.name);
 
-  const team1 = matchConfig?.teams?.teamA;
-  const team2 = matchConfig?.teams?.teamB;
+  const team1 = matchConfig?.teams?.teamA || {players: []};
+  const team2 = matchConfig?.teams?.teamB || {players: []};
   console.log("TEAM1: ",team1);
   console.log("TEAM2: ",team2);
   console.log("BACKEND PLAYERS: ",backendPlayers?.length);
 
   useEffect(() => {
-    if(!Array.isArray(backendPlayers) || !team1 || !team2){ return; }
-    setTeam1Players(backendPlayers.filter(player => player.country === team1.country));
-    setTeam2Players(backendPlayers.filter(player => player.country === team2.country));
-  }, [backendPlayers, team1?.id, team2?.id]);
+    if(!battingTeam?.length || !bowlingTeam?.length) return; 
+
+    setManualBall(prev => ({
+      ...prev,
+      batsman: battingTeam[0]?.id || "",
+      bowler: bowlingTeam[0]?.id || ""
+  }));
+  }, [currentInnings]);
+
+  useEffect(() => {
+  if (!Array.isArray(backendPlayers) || !team1 || !team2) return;
+
+  // Only initialize if empty
+  setTeam1Players(prev =>
+    prev.length === 0
+      ? backendPlayers.filter(player => player.country === team1.country)
+      : prev
+  );
+
+  setTeam2Players(prev =>
+    prev.length === 0
+      ? backendPlayers.filter(player => player.country === team2.country)
+      : prev
+  );
+
+}, [backendPlayers, team1?.id, team2?.id]);
 
   useEffect(() => {
     if(!Array.isArray(backendPlayers)){
@@ -443,13 +781,23 @@ const MatchManagement = () => {
   ];
 
   // Enhanced fielding positions with categories
-  const fieldingPositions = {
+  const FIELD_POSITION_CATEGORIES = {
     'Close-in': ['Slip', 'Gully', 'Short Leg', 'Leg Slip', 'Silly Point'],
     'Inner Ring': ['Point', 'Cover', 'Mid-off', 'Mid-on', 'Mid-wicket', 'Square Leg'],
     'Outfield': ['Third Man', 'Fine Leg', 'Deep Point', 'Deep Cover', 'Long Off', 'Long On', 
                  'Deep Mid-wicket', 'Deep Square Leg', 'Sweeper Cover', 'Sweeper Leg'],
     'Boundary': ['Deep Extra Cover', 'Deep Fine Leg', 'Straight Hit', 'Cow Corner']
   };
+
+  ///////////////////fieldingPositions
+  const liveFieldingPositions = useMemo(() => {
+    return[...team1.players, ...team2.players].filter(p => p.fieldingPosition)
+    .map((p,index) => ({
+      playerId: p.id ?? index,
+      playerName: p.name,
+      positionName: p.fieldingPosition
+    }));
+  },[team1.players, team2.players]);
 
   // Enhanced sound effects
   const playSound = (type) => {
@@ -507,7 +855,7 @@ const MatchManagement = () => {
   setFieldingMovements(prev => [
     ...prev,
     {
-      id: Date.now(),
+      //id: Date.now(),
       playerId,
       playerName,
       teamName,
@@ -531,6 +879,116 @@ const MatchManagement = () => {
     console.error("Failed to save fielding movement", err);
   });
 };
+
+///////////
+const handleSaveEdit = async () => {
+  try {
+    const generateCommentary = (outcome) => {
+      if(outcome === 0) return "Dot ball.";
+      if(outcome === 1) return "Single taken.";
+      if(outcome === 2 || outcome === 3) return "Good running between the wickets.";
+      if(outcome === 4) return "FOUR! Cracking shot.";
+      if(outcome === 6) return "SIX! Massive hit!";
+      if(outcome === "W") return "WICKET! Gone!";
+      if(outcome === "NB") return "No ball!";
+      if(outcome === "WD") return "Wide ball!";
+
+      return "";
+    }
+    const commentaryText = generateCommentary(manualBall.outcome);
+
+    const allPlayers = [...(team1?.players || []), ...(team2?.players || [])];
+
+    const batsmanName =
+  allPlayers.find(p => p.id === manualBall.batsman)?.name || "Unknown Batsman";
+
+const bowlerName =
+  allPlayers.find(p => p.id === manualBall.bowler)?.name || "Unknown Bowler";
+
+setCommentary(prev => [
+  {
+    ball: `${currentOver}.${currentBall}`, // use actual counters
+    batsman: batsmanName,
+    bowler: bowlerName,
+    text: commentaryText,
+    timestamp: new Date().toLocaleTimeString(),
+  },
+  ...prev,
+]);
+
+    const updatedBall = {
+      id: editingBallId,
+      batsmanId: manualBall.batsman,
+      bowlerId: manualBall.bowler,
+      runs: Number(manualBall.outcome),
+      isWicket: manualBall.outcome === "W",
+      isExtra: ["NB","WD"].includes(manualBall.outcome),
+      extraType: manualBall.outcome === "NB" ? "NO_BALL" : manualBall.outcome === "WD" ? "WIDE" : null,
+      extraRuns: ["NB","WD"].includes(manualBall.outcome) ? 1 : 0,
+      commentary: commentaryText,
+    };
+
+    await cricketAPI.editBall(matchId, editingBallId, {
+      batsmanId: manualBall.batsman,
+      bowlerId: manualBall.bowler,
+      runs: typeof manualBall.outcome === "number" ? manualBall.outcome : 0,
+      isWicket: manualBall.outcome === "W",
+      isExtra: ["NB", "WD"].includes(manualBall.outcome),
+      extraType: manualBall.outcome === "NB" ? "NO_BALL" :
+                 manualBall.outcome === "WD" ? "WIDE" : null,
+      extraRuns: ["NB", "WD"].includes(manualBall.outcome) ? 1 : 0,
+      commentaryText
+    });
+
+    setInningsData(prev => ({
+      ...prev, [viewInnings] : prev[viewInnings].map(ball => ball.id === editingBallId ? {...ball, ...updatedBall} : ball)
+    }));
+
+    setEditingBallId(null);
+    setManualBall({batsman: "", bowler: "", outcome: ""});
+    //resetManualBall();
+
+  } catch (err) {
+    console.error("Edit failed", err);
+  }
+};
+
+///////////////FieldStats
+const fieldersArray = useMemo(() => {
+  if (
+    !fieldingData ||
+    !fieldingData.currentPositions ||
+    typeof fieldingData.currentPositions !== "object"
+  ) {
+    return [];
+  }
+
+  return Object.values(fieldingData.currentPositions);
+}, [fieldingData]);
+
+  useEffect(() => {
+  console.log("useEffect reached, fieldersArray =", fieldersArray);
+
+  if (!fieldersArray.length){
+    setFieldingStats({
+      innerFielders: 0,
+      outerFielders: 0,
+      totalFielders: 0,
+      positionChanges: 0,
+      currentScenrio: matchConfig?.currentScenario || "POWERPLAY"
+    })
+  }
+
+  const stats = resolveFieldingStats({
+    fielders: fieldersArray,
+    previousFielders: null,
+    ballByBall,
+    matchConfig
+  });
+
+  setFieldingStats(stats);
+}, [fieldersArray, ballByBall, matchConfig]);
+
 
   // Function to initialize backend with demo data
   const initializeBackendData = async () => {
@@ -646,116 +1104,83 @@ const MatchManagement = () => {
 
   // Enhanced backend connectivity with exponential backoff
   const checkBackendConnectivity = useCallback(async () => {
-  setCheckingBackend(true);
-  console.log('🔍 Checking backend connectivity...');
-
   try {
-    const healthResult = await cricketAPI.healthCheck();
+    const response = await cricketAPI.healthCheck();
+    console.log("Health raw response:", response);
 
-    if (healthResult.status === 200) {
-      console.log('✅ Backend is online and responsive');
+    // Handle BOTH cases
+    const status =
+      response?.data?.status ||   // axios full response
+      response?.status;           // direct data return
+
+    if (status === "OK" || response?.status === 200) {
       setBackendOnline(true);
       setConnectionRetries(0);
-      sessionStorage.setItem('backendConnectivityChecked', 'true');
-      showSnackbar('Backend connected successfully', 'success');
       return true;
-    } else {
-      setBackendOnline(false);
-      setConnectionRetries(prev => prev + 1);
-      return false;
     }
+
+    setBackendOnline(false);
+    return false;
+
   } catch (error) {
-    console.log('❌ Backend connection failed:', error);
+    console.error("Health check error:", error);
     setBackendOnline(false);
     setConnectionRetries(prev => prev + 1);
     return false;
-  } finally {
-    setCheckingBackend(false);
   }
-}, []);  
+}, [setBackendOnline, setConnectionRetries]);
 
 
   // Enhanced data loading with progress tracking
-  const loadBackendData = useCallback(async () => {
-    // const alreadyLoaded = sessionStorage.getItem('matchManagementDataLoaded');
-    // if (alreadyLoaded) {
-    //   console.log('Skipping backend load(Already loaded)');
-    //   setLoading(false);
-    //   return;
-    // }
-    try {
-      setLoading(true);
-      setError(null);
-      
-      // Check backend connectivity first
-      const isBackendOnline = await checkBackendConnectivity();
-      
-      if (!isBackendOnline) {
-        setError('Backend server is not running. Using enhanced demo data instead. Make sure the backend server is running on http://localhost:8080');
-        //setAvailablePlayers(mockPlayers);
-        return;
-      }
-      
-      // Load data from backend
-      console.log('📥 Loading data from backend...');
-      const [playersData, teamsData, matchesData] = await Promise.all([
-        cricketAPI.getPlayers().catch(err => {
-          console.warn('Failed to load players, using enhanced demo data:', err);
-          return [];
-        }),
-        cricketAPI.getTeams().catch(err => {
-          console.warn('Failed to load teams:', err);
-          return [];
-        }),
-        cricketAPI.getMatches().catch(err => {
-          console.warn('Failed to load matches:', err);
-          return [];
-        })
-      ]);
+//   const loadBackendData = useCallback(async () => {
 
-      const players = Array.isArray(playersData.data) ? playersData.data : [];
-      
-      console.log('📊 Data loaded:', {
-        players: playersData.length,
-        teams: teamsData.length,
-        matches: matchesData.length
-      });
-      
-      setBackendPlayers(Array.isArray(playersData?.data) ? playersData.data : []);
-      setBackendTeams(teamsData.data || []);
-      setBackendMatches(matchesData.data || []);
+//   // 🔥 SESSION GUARD
+//   if (hasLoadedBackend) {
+//     console.log("Backend already loaded this session. Skipping.");
+//     return;
+//   }
 
-      setAvailablePlayers(players);
+//   try {
+//     setLoading(true);
+//     setError(null);
 
-      hasLoadedRef.current = true;
-      
-      // If no data exists, initialize with demo data
-      if (playersData.length === 0 && teamsData.length === 0) {
-        console.log('📝 No data found, initializing with demo data...');
-        await initializeBackendData();
-        
-        // Reload data after initialization
-        const [newPlayers, newTeams] = await Promise.all([
-          cricketAPI.getPlayers().catch(() => []),
-          cricketAPI.getTeams().catch(() => [])
-        ]);
-        
-        console.log('Final backenpalyers:',playersData?.data);
-        setBackendPlayers(newPlayers?.data || []);
-        setBackendTeams(newTeams);
-        //setAvailablePlayers(newPlayers.length > 0 ? newPlayers : mockPlayers);
-      } 
-      
-      showSnackbar(`Loaded ${playersData.length} players, ${teamsData.length} teams, ${matchesData.length} matches`, 'success');
+//     const isOnline = await checkBackendConnectivity();
 
-    } catch (err) {
-      console.error('❌ Failed to load backend data:', err);
-      setError('Failed to load data from backend. Using enhanced demo mode.');
-      setAvailablePlayers([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [checkBackendConnectivity]);
+//     if (!isOnline) {
+//       setError("Backend server is not running.");
+//       return;
+//     }
+
+//     const [playersRes, teamsRes, matchesRes] = await Promise.all([
+//       cricketAPI.getPlayers(),
+//       cricketAPI.getTeams(),
+//       cricketAPI.getMatches(),
+//     ]);
+
+//     setBackendPlayers(playersRes?.data || []);
+//     setBackendTeams(teamsRes?.data || []);
+//     setBackendMatches(matchesRes?.data || []);
+
+//     // ✅ MARK AS LOADED
+//     setHasLoadedBackend(true);
+
+//     console.log("Backend loaded successfully.");
+
+//   } catch (err) {
+//     console.error("Backend load failed:", err);
+//     setError("Failed to load backend data.");
+//   } finally {
+//     setLoading(false);
+//   }
+
+// }, [
+//   hasLoadedBackend,
+//   checkBackendConnectivity,
+//   setBackendPlayers,
+//   setBackendTeams,
+//   setBackendMatches,
+//   setHasLoadedBackend
+// ]);
 
   // Snackbar utility
   const showSnackbar = (message, severity = 'info') => {
@@ -763,42 +1188,33 @@ const MatchManagement = () => {
   };
 
   // Enhanced initialization
-  useEffect(() => {
-    if(hasLoadedRef.current && backendOnline) return;
-    hasLoadedRef.current = true;
+//  useEffect(() => {
+//   loadBackendData();
+// }, [loadBackendData]);
 
-    // Initialize audio context
-    audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
-    
-    // Load data
-    loadBackendData();
-    
-    // Auto-save setup
-    const autoSaveInterval = setInterval(() => {
-      if (autoSave && matchStatus !== 'stopped') {
-        saveMatchState();
-      }
-    }, 30000); // Auto-save every 30 seconds
+useEffect(() => {
+  if (backendOnline) return;
 
-    // Set up periodic health checks when backend is offline
-    const healthCheckInterval = setInterval(() => {
-      if (!backendOnline && connectionRetries < 5) {
-        console.log('🔄 Auto-retrying backend connection...');
-        checkBackendConnectivity();
-      }
-    }, 10000); // Check every 10 seconds
-    
-    return () => {
-      clearInterval(autoSaveInterval);
-      clearInterval(healthCheckInterval);
-      if (matchIntervalRef.current) {
-        clearInterval(matchIntervalRef.current);
-      }
-      if (audioContextRef.current) {
-        audioContextRef.current.close();
-      }
-    };
-  }, [autoSave, matchStatus, loadBackendData, backendOnline, connectionRetries, checkBackendConnectivity]);
+  const interval = setInterval(() => {
+    if (connectionRetries < 5) {
+      checkBackendConnectivity();
+    }
+  }, 10000);
+
+  return () => clearInterval(interval);
+
+}, [backendOnline, connectionRetries, checkBackendConnectivity]);
+
+useEffect(() => {
+  const interval = setInterval(() => {
+    if (autoSave && matchStatus !== 'stopped') {
+      saveMatchState();
+    }
+  }, 30000);
+
+  return () => clearInterval(interval);
+
+}, [autoSave, matchStatus]);
 
   // Enhanced Backend Status Component
   const BackendStatus = () => (
@@ -1033,29 +1449,81 @@ const MatchManagement = () => {
     setManualBall({
       batsman: ball.batsmanId ?? '',
       bowler: ball.bowlerId ?? '',
-      outcome: ball.result ?? ''
+      outcome: ball.runs ?? '',
+      commentary: ball.commentary ?? ''
     });
   };
 
 const onSaveEditedBall = (updatedBall) => {
-  console.log("UPDATED BALL RECEIVED", updatedBall);
-
-  setBalls(prev =>
-    prev.map(ball =>
+  setInningsData(prev => ({
+    ...prev,
+    [viewInnings]: prev[viewInnings].map(ball =>
       ball.id === updatedBall.id
         ? { ...ball, ...updatedBall }
         : ball
     )
-  );
+  }));
 
   setEditingBallId(null);
-
   setManualBall({
     batsman: '',
     bowler: '',
-    outcome: ''
+    outcome: '',
+    commentary: ''
   });
 };
+
+// const findNextBall = (balls) => {
+//   let over = 0;
+//   const usedBalls = new Set(balls.map(b => `${b.over}.${b.ball}`));
+
+//   while(true){
+//     for(let ball = 1 ; ball <= 6; ball++){
+//       const key = '${over}.${ball}';
+//       if(!usedBalls.has(key)){
+//         return {over, ball};
+//       }
+//     }
+//     over++;
+//   }
+// };
+
+
+//  const blockAutoSave = useRef(false);
+  const handleEditBallSuccess = (updatedBall) => {
+    setInningsData(prev => ({
+      ...prev, [viewInnings] : prev[viewInnings].map(ball => ball.id === updatedBall.id ? updatedball : ball)
+    }));
+  };
+
+  const handleAddBallSuccess = (savedBall) => {
+      const balls = Array.isArray(savedBall) ? savedBall : [savedBall];
+      console.log("Saved ball",savedBall);
+      
+      setInningsData(prev => ({
+        ...prev, [currentInnings] : savedBall
+      }));
+  };
+
+  useEffect(() => {
+  if (!matchId) return;
+
+  const loadBalls = async () => {
+    try {
+      const res = await cricketAPI.getBallByBallData(matchId);
+      setCommentary(res.data || []);
+    } catch (err) {
+      console.error("Failed to load ball-by-ball", err);
+    }
+  };
+
+  loadBalls();
+}, [matchId]);
+
+///////////////
+useEffect(() => {
+  console.log("Match id:", matchId);
+}, [matchId]);
 
  const addManualBall = async () => {
   if (!matchId) {
@@ -1063,6 +1531,13 @@ const onSaveEditedBall = (updatedBall) => {
     showSnackbar("Match not initialised", "error");
     return;
   }
+
+  const allPlayers = [...(matchData?.team1?.players || []), ...(matchData?.team2?.players || [])];
+
+  // if(blockAutoSave.current){
+  //   console.warn("Auto-save blocked, cannot add ball now");
+  //   return;
+  // }
 
   let ballToSend = currentBall;
   let overToSend = currentOver;
@@ -1103,22 +1578,8 @@ const onSaveEditedBall = (updatedBall) => {
     let displayOver = currentOver;
     let displayBall = currentBall + 1;
 
-  const isExtraDelivery = manualBall.outcome === 'WD' || manualBall.outcome === 'NB';
-  const isLegalBall = !isExtraDelivery;
-  if(isLegalBall){
-    if(displayBall === 6){
-      setCurrentBall(0);
-      setCurrentOver(prev => prev + 1);
-    }
-    else{
-      setCurrentBall(prev => prev + 1);
-    }
-  }
-
     await cricketAPI.addBall(matchId, {
       innings: matchConfig.currentInnings,
-      over: currentOver,
-      ball: currentBall,
       batsmanId: manualBall.batsman,
       bowlerId: manualBall.bowler,
       runs: delivery.runs,
@@ -1130,18 +1591,50 @@ const onSaveEditedBall = (updatedBall) => {
       fielderId: delivery.fielderId || null,
       deliveryType: "MANUAL"
     });
+    
+    const res = await cricketAPI.getBallByBallData(matchId);
+
+    const lastBall = res.data.at(-1);
+    setCurrentOver(lastBall.over);
+    setCurrentBall(lastBall.ball);
+
+   const batsmanName =
+  allPlayers.find(p => String(p.id) === String(manualBall.batsmanId))?.name
+  || "Unknown Batsman";
+
+const bowlerName =
+  allPlayers.find(p => String(p.id) === String(manualBall.bowlerId))?.name
+  || "Unknown Bowler";
+
+  console.log("COMMENTARY DEBUG", {
+  outcome: manualBall.outcome,
+  generated: commentary
+});
+
+setCommentary(prev => [
+  {
+    ball: `${currentOver}.${currentBall}`, 
+    batsman: batsmanName,
+    bowler: bowlerName,
+    text: commentary,
+    timestamp: new Date().toLocaleTimeString(),
+  },
+  ...prev,
+]);
+    
 
     const runsToAdd = delivery.runs + (delivery.isExtra ? delivery.extraRuns || 0 : 0);
 
-setMatchConfig(prev => {
-  const updated = structuredClone(prev); // safer than {...prev}
+setInnings(prev => {
+  const updated = structuredClone(prev);
 
-  const team = updated.teams[selectedTeam];
+  const inn = updated[currentInnings];  
 
-  team.score = (team.score || 0) + runsToAdd;
+  inn.runs += runsToAdd;
+  inn.balls += delivery.isExtra ? 0 : 1;
 
   if (delivery.isWicket) {
-    team.wickets = (team.wickets || 0) + 1;
+    inn.wickets += 1;
   }
 
   return updated;
@@ -1155,31 +1648,13 @@ const bowlerObj = bowlingTeam.find(
   p => String(p.id) === String(manualBall.bowler)
 );
 
-if(displayBall > 6){
-  displayBall = 1;
-  displayOver = displayOver + 1;
-}
-
-setBallByBall(prev => [
-  ...prev,
-  {
-    id: Date.now(),
-    over: displayOver,
-    ball: displayBall,
-    batsman: batsmanObj
-      ? `${batsmanObj.firstName} ${batsmanObj.lastName}`
-      : "Unknown",
-    bowler: bowlerObj
-      ? `${bowlerObj.firstName} ${bowlerObj.lastName}`
-      : "Unknown",
-    result: manualBall.outcome,
-    runs: delivery.runs,
-    isWicket: delivery.isWicket,
-    time: new Date().toLocaleTimeString()
-  }
-]);
+// if(displayBall > 6){
+//   displayBall = 1;
+//   displayOver = displayOver + 1;
+// }
 
 
+handleAddBallSuccess(res.data);
 
   } catch (err) {
     console.error("Add ball failed", err);
@@ -1430,7 +1905,15 @@ const buildDeliveryFromOutcome = (outcome) => {
 
     const currentBatsman = getRandomPlayer(selectedTeam, 'Batsman');
     const currentBowler = getRandomPlayer(selectedTeam === 'teamA' ? 'teamB' : 'teamA', 'Bowler');
-    const fieldingPosition = getRandomFieldingPosition();
+//     const fieldingPositions = useMemo(() => {
+//   return [...teamA.players, ...teamB.players]
+//     .filter(p => p.fieldingPosition)
+//     .map((p, index) => ({
+//       playerId: p.id ?? index,
+//       playerName: p.name,
+//       positionName: p.fieldingPosition
+//     }));
+// }, [teamA.players, teamB.players]);
 
    const ballData = {
   innings: 1,
@@ -1496,32 +1979,10 @@ const buildDeliveryFromOutcome = (outcome) => {
 
   // Enhanced commentary system
   const addCommentary = (ballData) => {
-    const commentaries = {
-      0: ["Dot ball. Good length from the bowler.", "Defended solidly.", "Played and missed!"],
-      1: ["Comfortable single.", "Pushed into the gap for one.", "Quick single taken."],
-      2: ["Well run two!", "Pushed into the deep, two runs taken.", "Excellent running between the wickets."],
-      3: ["Three runs! Great athleticism!", "Pushed to the boundary rider, they come back for three."],
-      4: ["FOUR! Beautiful shot!", "Cracking boundary!", "Elegantly driven to the boundary."],
-      6: ["SIX! Massive hit!", "That's gone miles!", "What a shot! Straight into the crowd!"],
-      'W': ["OUT! That's a wicket!", "Bowled 'em!", "Caught! Brilliant catch!", "LBW! The finger goes up!"],
-      'WD': ["Wide ball.", "Sprays it down the leg side.", "Too wide from the bowler."],
-      'NB': ["No ball! Free hit coming up!", "Overstepped! That's a no ball."],
-    };
+  const entry = buildCommentaryEntry(ballData);
 
-    const availableComments = commentaries[ballData.outcome] || ["Interesting delivery..."];
-    const randomComment = availableComments[Math.floor(Math.random() * availableComments.length)];
-    
-    const commentaryEntry = {
-      ball: `${ballData.over}.${ballData.ball}`,
-      comment: randomComment,
-      batsman: ballData.batsman?.name,
-      bowler: ballData.bowler?.name,
-      runs: ballData.runs,
-      timestamp: ballData.timestamp
-    };
-
-    setCommentary(prev => [commentaryEntry, ...prev.slice(0, 49)]);
-  };
+  // setCommentary((prev) => [entry, ...prev].slice(0, 50));
+};
 
   // Enhanced match data update
   const updateMatchData = (ballData) => {
@@ -1612,8 +2073,8 @@ const buildDeliveryFromOutcome = (outcome) => {
   // Enhanced match controls
   const startMatch = async () => {
   if (
-    matchConfig.teams.teamA.players.length < 2 ||
-    matchConfig.teams.teamB.players.length < 2
+    !team1Players || team1Players.length < 2 ||
+    !team2Players || team2Players.length < 2
   ) {
     showSnackbar(
       'Please add at least 2 players to each team before starting',
@@ -1630,7 +2091,7 @@ const buildDeliveryFromOutcome = (outcome) => {
   try {
     setLoading(true);
 
-    const matchData = {
+    const newMatchData = {
       matchType: matchConfig.matchType.toUpperCase(),
       overs: matchConfig.totalOvers,
       venue: matchConfig.venue,
@@ -1643,10 +2104,12 @@ const buildDeliveryFromOutcome = (outcome) => {
       team2IsInternational: matchConfig.teams.teamB.isInternational,
     };
 
+    setMatchData(newMatchData);
+
     // ✅ CREATE MATCH IN DB
-    console.log(matchData);
+    console.log(newMatchData);
     
-    const savedMatch = await cricketAPI.createMatch(matchData);
+    const savedMatch = await cricketAPI.createMatch(newMatchData);
     setMatchId(savedMatch.data.id);
 
     const createdMatchId = savedMatch.data.id;
@@ -1744,7 +2207,7 @@ const buildDeliveryFromOutcome = (outcome) => {
       matchConfig.teams[team].players.forEach(player => {
         positions[player.id] = {
           player: player,
-          position: player.fieldingPosition || getRandomFieldingPosition(),
+          position: player.fieldingPosition,
           team: team,
           circle: Math.random() > 0.5 ? 'inner' : 'outer',
           movements: []
@@ -1903,76 +2366,96 @@ const buildDeliveryFromOutcome = (outcome) => {
     addMatchEvent('PLAYER_REMOVED', `Player ${player?.name} removed from ${matchConfig.teams[team].name}`);
   };
 
+  useEffect(() => {
+  if (!matchId) return;
+
   const loadBalls = async () => {
-    console.log("LOAD BALLS CALLED");
-  if (!matchId){
-    console.log("MATCH ID MISSING");
-    return;
-  }
+    try {
+      const res = await cricketAPI.getBallByBallData(matchId);
+      const balls = res.data || [];
 
-  try {
-    setBallsLoading(true);
+      // rebuild inningsData from backend
+      const grouped = balls.reduce((acc, ball) => {
+        const inn = ball.innings;
+        if (!acc[inn]) acc[inn] = [];
+        acc[inn].push(ball);
+        return acc;
+      }, {});
 
-    const res = await cricketAPI.getBallByBallData(matchId);
-    console.log("BALL API RESPONSE: ",res.data);
+      setInningsData(grouped);
+      setCommentary(balls);
 
-    console.log("RAW BALL ARRAY RESPONSE: ",res.data.BallByBall);
-    console.log("IS ARRAY? ",Array.isArray(res.data.BallByBall));
+    } catch (err) {
+      console.error("Failed to load ball-by-ball", err);
+    }
+  };
 
-    console.log("BALLS FROM BACKEND:", res.data); 
-    setBalls(res.data || []);
-    console.log("Ball Sample: ",balls[0]);
-  } catch (err) {
-    console.error("Failed to load balls", err);
-  } finally {
-    setBallsLoading(false);
-  }
-};
-useEffect(() => {
-  console.log("USE EFFECT TRIGGERED");
   loadBalls();
 }, [matchId]);
 
   // Enhanced downloadReport function
-  const downloadReport = async () => {
-    try {
-      if (backendOnline) {
-        // In a real app, you would use the actual match ID from backend
-        const matchId = 1; // This should come from your saved match
-        await cricketAPI.downloadReport(matchId, 'pdf');
-        addMatchEvent('REPORT_GENERATED', 'Match report downloaded from backend');
-      } else {
-        // Fallback to local report generation
-        const report = {
-          matchConfig,
-          ballHistory,
-          matchStats,
-          fieldingData,
-          teamPerformance,
-          matchTime,
-          currentOver,
-          currentBall,
-          matchStatus,
-          generatedAt: new Date().toISOString(),
-          summary: generateMatchSummary()
-        };
-
-        const dataStr = JSON.stringify(report, null, 2);
-        const dataBlob = new Blob([dataStr], { type: 'application/json' });
-        const url = URL.createObjectURL(dataBlob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `cricket-match-report-${Date.now()}.json`;
-        link.click();
-        URL.revokeObjectURL(url);
-        
-        addMatchEvent('REPORT_GENERATED', 'Local match report downloaded');
-      }
-    } catch (err) {
-      console.error('Failed to download report:', err);
-      setError('Failed to download report: ' + err.message);
+ const downloadReport = async () => {
+  try {
+    if (!matchId) {
+      alert("Match not created yet");
+      return;
     }
-  };
+
+    const response = await cricketAPI.generatePdfReport(matchId);
+
+    const blob = new Blob([response.data], { type: "application/pdf" });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = `match-report-${matchId}.pdf`;
+    link.click();
+
+    window.URL.revokeObjectURL(url);
+  } catch (err) {
+    console.error("Failed to download report", err);
+  }
+};
+
+  // const downloadReport = async () => {
+  //   try {
+  //     if (backendOnline) {
+  //       // In a real app, you would use the actual match ID from backend
+  //       const matchId = 1; // This should come from your saved match
+  //       await cricketAPI.downloadReport(matchId);
+  //       addMatchEvent('REPORT_GENERATED', 'Match report downloaded from backend');
+  //     } else {
+  //       // Fallback to local report generation
+  //       const report = {
+  //         matchConfig,
+  //         ballHistory,
+  //         matchStats,
+  //         fieldingData,
+  //         teamPerformance,
+  //         matchTime,
+  //         currentOver,
+  //         currentBall,
+  //         matchStatus,
+  //         generatedAt: new Date().toISOString(),
+  //         summary: generateMatchSummary()
+  //       };
+
+  //       const dataStr = JSON.stringify(report, null, 2);
+  //       const dataBlob = new Blob([dataStr], { type: 'application/json' });
+  //       const url = URL.createObjectURL(dataBlob);
+  //       const link = document.createElement('a');
+  //       link.href = url;
+  //       link.download = `cricket-match-report-${Date.now()}.json`;
+  //       link.click();
+  //       URL.revokeObjectURL(url);
+        
+  //       addMatchEvent('REPORT_GENERATED', 'Local match report downloaded');
+  //     }
+  //   } catch (err) {
+  //     console.error('Failed to download report:', err);
+  //     setError('Failed to download report: ' + err.message);
+  //   }
+  // };
 
   // Generate match summary
   const generateMatchSummary = () => {
@@ -2048,6 +2531,21 @@ useEffect(() => {
   }, []);
 
   const displayedPlayers = selectedTeam === 'teamA' ? team1Players : team2Players;
+
+  
+
+///////////////////
+const ballChip = activeInnings.balls;
+const runsChip = activeInnings.runs;
+const wicketsChip = activeInnings.wickets;
+
+const oversChip = `${Math.floor(ballChip / 6)}.${ballChip % 6}`;
+const runRateChip = ballChip > 0 ? ((runsChip *6) / ballChip).toFixed(2) : "0.00";
+
+const MAX_BALLS = 120;
+const projectedChip = ballChip > 0 ? Math.round((runsChip / ballChip) * MAX_BALLS) : 0;
+
+
 
   // UI Components
   const MatchConfiguration = () => (
@@ -2297,10 +2795,11 @@ useEffect(() => {
               disabled={matchStatus !== 'running'}
             >
               Complete
-            </Button>
+            </Button>           
           </Box>
 
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+           
             <Button
               variant="outlined"
               startIcon={<Refresh />}
@@ -2327,6 +2826,16 @@ useEffect(() => {
         </Box>
 
         <Box sx={{ mt: 2, display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Chip
+            label="1st Innings"
+            color={currentInnings === 1 ? "primary" : "default"}
+            variant={currentInnings === 1 ? "filled" : "outlined"}
+            />
+          <Chip
+            label="2nd Innings"
+            color={currentInnings === 2 ? "primary" : "default"}
+            variant={currentInnings === 2 ? "filled" : "outlined"}/>          
+          
           <Chip 
             label={`Status: ${matchStatus.toUpperCase()}`} 
             color={
@@ -2335,10 +2844,18 @@ useEffect(() => {
               matchStatus === 'completed' ? 'primary' : 'default'
             } 
           />
-          <Chip label={`Over: ${displayOver}`} variant="outlined" />
-          <Chip label={`Score: ${matchConfig.teams[selectedTeam].score}/${matchConfig.teams[selectedTeam].wickets}`} variant="outlined" />
-          <Chip label={`Run Rate: ${matchStats.runRate}`} variant="outlined" />
-          <Chip label={`Projected: ${projected}`} variant="outlined" />
+          <Chip label={`Over: ${oversChip}`} variant="outlined" />
+          <Chip label={`Score: ${runsChip}/${wicketsChip}`} variant="outlined" />
+          <Chip label={`Run Rate: ${runRateChip}`} variant="outlined" />
+          <Chip label={`Projected: ${projectedChip}`} variant="outlined" />
+          <Button
+              variant="outlined"
+              color="primary"
+              onClick={switchInnings}
+              sx={{ml:1}}
+             >
+             Switch Innings
+            </Button> 
         </Box>
       </CardContent>
     </Card>
@@ -2442,50 +2959,99 @@ useEffect(() => {
     </Grid>
   );
 
-  const LiveScorecard = () => (
+  const LiveScorecard = () => {
+
+    const teamABalls = (inningsData[1] || []).filter(b => b.innings === 1);
+    const teamBBalls = (inningsData[2] || []).filter(b => b.innings === 2);
+
+    const summaryA = calculateScoreboard(teamABalls);
+    const summaryB = calculateScoreboard(teamBBalls);
+
+
+  return (
     <Card>
       <CardContent>
         <Typography variant="h6" gutterBottom>
           Live Scorecard
         </Typography>
+
         <Grid container spacing={3}>
-          {['teamA', 'teamB'].map(team => (
-            <Grid item xs={12} md={6} key={team}>
-              <Paper sx={{ p: 2, bgcolor: selectedTeam === team ? 'action.selected' : 'background.paper' }}>
-                <Typography variant="h6" gutterBottom>
-                  {matchConfig.teams[team].name}
-                </Typography>
-                <Typography variant="h4" color="primary">
-                  {matchConfig.teams[team].score}/{matchConfig.teams[team].wickets}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Overs: {currentOver}.{currentBall} | Run Rate: {matchStats.runRate}
-                </Typography>
-                <Box sx={{ mt: 1 }}>
-                  <Chip label={`Powerplay: ${matchConfig.teams[team].powerplayRuns}/${matchConfig.teams[team].powerplayWickets}`} size="small" variant="outlined" />
-                  <Chip label={`Boundaries: ${matchStats.boundaries.fours + matchStats.boundaries.sixes}`} size="small" variant="outlined" sx={{ ml: 1 }} />
-                </Box>
-              </Paper>
-            </Grid>
-          ))}
+          
+          {/* Team A */}
+          <Grid item xs={12} md={6}>
+            <Paper sx={{ p: 2 }}>
+              <Typography variant="h6">
+                {matchConfig.teams.teamA.name}
+              </Typography>
+
+              <Typography variant="h4" color="primary">
+                {summaryA.runs}/{summaryA.wickets}
+              </Typography>
+
+              <Typography variant="body2" color="text.secondary">
+                Overs: {summaryA.overs ?? 0} {"."} {summaryA.legalBalls % 6} 
+                {" | "}
+                Run Rate: {
+                  summaryA.legalBalls && summaryA.legalBalls > 0
+                    ? ((summaryA.runs / summaryA.legalBalls) * 6).toFixed(2)
+                    : "0.00"
+                }
+              </Typography>
+            </Paper>
+          </Grid>
+
+          {/* Team B */}
+          <Grid item xs={12} md={6}>
+            <Paper sx={{ p: 2 }}>
+              <Typography variant="h6">
+                {matchConfig.teams.teamB.name}
+              </Typography>
+
+              <Typography variant="h4" color="primary">
+                {summaryB.runs}/{summaryB.wickets}
+              </Typography>
+
+              <Typography variant="body2" color="text.secondary">
+                Overs: {summaryB.overs ?? 0} {"."} {summaryB.legalBalls % 6} 
+                {" | "}
+                Run Rate: {
+                  summaryB.legalBalls && summaryB.legalBalls > 0
+                    ? ((summaryB.runs / summaryB.legalBalls) * 6).toFixed(2)
+                    : "0.00"
+                }
+              </Typography>
+            </Paper>
+          </Grid>
+
         </Grid>
       </CardContent>
     </Card>
   );
+};
   
-  const getPlayerNameById = (id) => {
-    const allPlayers = [...matchConfig.teams.teamA.players, ...matchConfig.teams.teamB.players];
+  const getPlayerNameById = (playerId) => {
+    if(!playerId) return "-";
 
-    console.log('LOOKUP ID: ',id);
-    console.log('ALL PLAYERS: ',allPlayers);
-    console.log('Match Found: ',allPlayers.find(p => p.id === Number(id)));
+    const allPlayers = [...team1Players, ...team2Players];
+    const player = allPlayers.find(p => p.id === Number(playerId));
 
-    const player = allPlayers.find(p => p.id === Number(id));
-
-    return player ? `${player.firstName} ${player.lastName}`:'';
+    return player ? `${player.firstName} ${player.lastName}`:'Unknown';
   };
 
   ///////////////
+  const formatTime = (timestamp) => {
+    if(!timestamp) return "-";
+
+    return new Date(timestamp).toLocaleTimeString([],
+      {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      }
+    );
+  }
+
+
   const getBallResult = (ball) => {
   if (ball.isWicket) {
     return `WICKET${ball.wicketType ? ` (${ball.wicketType})` : ''}`;
@@ -2507,24 +3073,47 @@ const runRate = totalBalls > 0 ? ((score / totalBalls) * 6).toFixed(2) : 0;
 const MAX_OVERS = matchConfig.matchType === 'T20' ? 20 : 50;
 const projected = matchStats.runRate > 0 ? Math.round(matchStats.runRate * MAX_OVERS) : 0;
 
-const deleteBall = (index) => {
-  const confirmed = window.confirm("Delete this ball?");
-  if (!confirmed) return;
 
-  setBallByBall(prevBalls =>
-    prevBalls.filter((_, i) => i !== index)
-  );
+const deleteBall = async (ballId) => {
+  console.log("DELETING BALL ID: ",ballId);
+  try {
+    await axios.delete(
+      `http://localhost:8080/api/cricket/matches/deleteBall/${ballId}`
+    );
 
-  if (editingBallId && editingBallId.index === index) {
-    setEditingBallId(null);
-    setManualBall({
-      batsman: "",
-      bowler: "",
-      outcome: ""
-    });
-  }
-};
+    setInningsData(prev => ({
+      ...prev, [viewInnings] : prev[viewInnings].filter(ball => ball.id !== ballId)
+    }));
 
+  } catch (error) {
+    console.error("Delete failed", error);
+    alert("Failed to delete ball");
+  }};
+
+const ballsToDisplay = (inningsData[viewInnings] || []).filter(ball => ball.innings === viewInnings);
+console.log("BallsToDisplay ", ballsToDisplay);
+
+
+const fieldingTeamKey = React.useMemo(() => {
+  if (!matchData) return null;
+
+  return currentInnings === 1
+    ? matchData.team2Country
+    : matchData.team1Country;
+}, [matchData, currentInnings]);
+
+const Balls = inningsData?.[currentInnings] || [];
+const recentBalls = Balls.slice(-6);
+
+console.log("BackendPlayer check: ", backendPlayers);
+
+const playerMap = React.useMemo(() => {
+  const map = {};
+  (backendPlayers || []).forEach(player => {
+    map[player.id] = player.displayName;
+  });
+  return map;
+}, [backendPlayers]);
 
   return (
     <Box sx={{ 
@@ -2670,6 +3259,7 @@ const deleteBall = (index) => {
               <Tab label="Team Management" />
               <Tab label="Live Scorecard" />
               <Tab label="Field Positions" />
+              <Tab label="Match Simulation" />
               <Tab label="Ball-by-Ball" />
               <Tab label="Match Events" />
               <Tab label="Commentary" />
@@ -2687,7 +3277,10 @@ const deleteBall = (index) => {
                 matchType: matchConfig.matchType,
                 teams: [team1, team2],
               }}
-              players={[...team1.players, ...team2.players]}
+              fieldingTeamKey={fieldingTeamKey} 
+              currentInnings={currentInnings}
+              players={currentInnings === 1 ? team2Players : team1Players}
+              fieldingPositions={liveFieldingPositions}
               liveFieldingData={fieldingData}
               isMatchLive={matchStatus === 'running'}
               currentDelivery={currentDelivery}
@@ -2696,15 +3289,38 @@ const deleteBall = (index) => {
               overBall={`${currentOver}.${currentBall}`}
               onPositionUpdate={handlePositionChange}
               onFieldingUpdate={handleFieldingUpdate}
+              handlePositionUpdate={handlePositionUpdate}
+              recentBalls={recentBalls}
+              trejactoryCacheRef={trejactoryCacheRef}
+              pitchCacheRef={pitchCacheRef}
             />
           )}
-          {activeTab === 3 && (
+          {activeTab === 3 &&  <EnhancedCricketSimulation enabled={true}
+          onBack={() => setActiveTab(0)} />}
+          {activeTab === 4 && (
               <Card>
                 <CardContent>
 
                   <Typography variant="h6" gutterBottom>
                     Ball-by-Ball Commentary
                   </Typography>
+
+                  <Tabs
+                    value={viewInnings}
+                    onChange={(_, val) => setViewInnings(val)}
+                    textColor='primary'
+                    indicatorColor='primary'
+                    sx={{mb : 2}}>
+                      <Tab label = "1st Innings" value={1}/>
+                      <Tab label = "2nd Innings" value={2}/>
+                    </Tabs>
+
+                    <Typography variant = "subtitle1" sx={{ mb:2 }}>
+                      {currentInnings === 1 ? "1st Innings" : "2nd Innings"} - Batting:&nbsp;
+                      <strong>
+                        {innings?.[viewInnings]?.teamKey === 'teamA' ? team1?.name : team2?.name}
+                      </strong>
+                    </Typography>
 
                   {/* MODE SWITCH */}
                   <Box sx={{ display: 'flex', gap: 2, mb: 2 }}>
@@ -2764,7 +3380,7 @@ const deleteBall = (index) => {
                       value={manualBall.outcome ?? ''}
                       disabled={matchMode !== 'MANUAL'}
                       onChange={(e) =>
-                        setManualBall({ ...manualBall, outcome: e.target.value })
+                        setManualBall({ ...manualBall, outcome: e.target.value, commentary: "" })
                       }
                     >
                       <MenuItem value="">Outcome</MenuItem>
@@ -2777,31 +3393,13 @@ const deleteBall = (index) => {
                       variant="contained"
                       disabled={matchMode !== 'MANUAL' || !manualBall.batsman || !manualBall.bowler || manualBall.outcome === ''}
                       onClick={() => {
-                      if (!editingBallId) {
-                        addManualBall();
-                        return;
+                      if(editingBallId){
+                        handleSaveEdit();
                       }
-
-                      const oldBall = ballByBall.find(b => b.id === editingBallId);
-                      if (!oldBall) return;
-
-                      const newBall = {
-                        ...oldBall,             
-                        id: Date.now(),          
-                        batsmanId: manualBall.batsman,
-                        bowlerId: manualBall.bowler,
-                        result: manualBall.outcome,
-                        runs: typeof manualBall.outcome === "number" ? manualBall.outcome : 0,
-                        isWicket: manualBall.outcome === "W"
-                      };
-
-                      setBallByBall(prev => [
-                        ...prev.filter(b => b.id !== editingBallId), 
-                        newBall                                      
-                      ]);
-
-                      setEditingBallId(null);
-                      setManualBall({ batsman: "", bowler: "", outcome: "" });
+                      else{
+                        console.log("ADDING MANUAL BALL CALLED");
+                        addManualBall();
+                      }
                     }}
                     >
                       {editingBallId ? "SAVE CHANGES" : "ADD BALL"}
@@ -2810,76 +3408,76 @@ const deleteBall = (index) => {
 
                   {/* BALL HISTORY TABLE */}
                   <TableContainer sx={{ maxHeight: 400 }}>
-                    <Table size="small">
+                    <Table sx={{tableLayout: "fixed"}} size="small">
+                      <colgroup>
+                        <col style={{ width: "80px" }} />
+                        <col style={{ width: "160px" }} />  
+                        <col style={{ width: "160px" }} /> 
+                        <col style={{ width: "80px" }} />   
+                        <col style={{ width: "120px" }} />  
+                        <col style={{ width: "140px" }} /> 
+                      </colgroup>
                       <TableHead>
                         <TableRow>
-                          <TableCell>Over</TableCell>
-                          <TableCell>Batsman</TableCell>
-                          <TableCell>Bowler</TableCell>
-                          <TableCell>Result</TableCell>
-                          <TableCell>Time</TableCell>
-                          <TableCell> Actions</TableCell>
+                          <TableCell align="center" sx={{ width: 80 }}>Over</TableCell>
+                          <TableCell align="center" sx={{ width: 180 }}>Batsman</TableCell>
+                          <TableCell align="center" sx={{ width: 180 }}>Bowler</TableCell>
+                          <TableCell align="center" sx={{ width: 100 }}>Result</TableCell>
+                          <TableCell align="center" sx={{ width: 140 }}>Time</TableCell>
+                          <TableCell align="center" sx={{ width: 140 }}>Actions</TableCell>
                         </TableRow>
                       </TableHead>
 
                       <TableBody>
-                        {ballByBall.length > 0 ? (
-                          ballByBall.map((ball, index) => (
+                        {ballsToDisplay.length > 0 ? (
+                          ballsToDisplay.map((ball) => (
                             <TableRow key={ball.id}>
-
-                              {/* Over */}
-                              <TableCell>
+                              <TableCell align="center" sx={{ width: 80 }}>
                                 {ball.over}.{ball.ball}
                               </TableCell>
 
-                              {/* Batsman */}
-                              <TableCell>
-                                {
-                                  ball.batsmanId
-                                    ? battingTeam.find(p => Number(p.id) === Number(ball.batsmanId))?.firstName || "-"
-                                    : ball.batsman || "-"
-                                }
+                              <TableCell align="center" sx={{ width: 180 }}>
+                                {getPlayerNameById(ball.batsmanId) || "-"}
                               </TableCell>
 
-                             {/* <TableCell>*/}
-                                {/*{ball.batsman}*/}
-                                {/*{battingTeam.find(p=> p.id === ball.batsman)?.firstName}*/}{/*</TableRow>*/}
-
-                              {/* Bowler */}
-                              <TableCell>
-                                {
-                                  ball.bowlerId
-                                    ? bowlingTeam.find(p => Number(p.id) === Number(ball.bowlerId))?.firstName || "-"
-                                    : ball.bowler || "-"
-                                }
-                              </TableCell>
-                              
-                              {/* Result */}
-                              <TableCell>
-                                {ball.isWicket ? "WICKET" : ball.result}
+                              <TableCell align="center" sx={{ width: 180 }}>
+                                {getPlayerNameById(ball.bowlerId) || "-"}
                               </TableCell>
 
-                              {/* Time */}
-                              <TableCell>
-                                {ball.time}
+                              <TableCell align="center" sx={{ width: 100 }}>
+                                {ball.isWicket ? "W" : ball.isExtra ? ball.extraType === "NO_BALL" ? "NB" : ball.extraType === "WIDE" ? "WD" : ball.runs : ball.runs}
                               </TableCell>
 
-                              <TableCell>
-                              <Box sx={{ display: 'flex', gap: 1 }}>
-                                <Button size="small" onClick={() => onEditBall(ball)}>
-                                  Edit
+                              <TableCell align="center" sx={{ width: 140 }}>
+                                {formatTime(ball.timestamp)}
+                              </TableCell>
+
+                              <TableCell align="center" sx={{ width: 140 }}>
+                                <Button
+                                  size="small"
+                                  onClick={() => {
+                                    setEditingBallId(ball.id);
+
+                                    setManualBall({
+                                      batsman: ball.batsmanId,
+                                      bowler: ball.bowlerId,
+                                      outcome: ball.isWicket ? "W" : ball.runs,
+                                      commentary: ball.commentary ?? ""
+                                    });
+                                  }}
+                                >
+                                  EDIT
                                 </Button>
-                                <Button size="small" color="error" onClick={() => deleteBall(index)}>
-                                  Delete
-                                </Button>
-                              </Box>
-                            </TableCell>
-
+                               
+                                <Button size="small" color="error" onClick={() => deleteBall(ball.id)}>
+                                  DELETE
+                                  </Button>
+                              </TableCell>
                             </TableRow>
                           ))
                         ) : (
                           <TableRow>
-                            <TableCell colSpan={5} align="center">
+                            <TableCell colSpan={6} align="center" sx={{ opacity: 0.6 }}>
                               No commentary yet
                             </TableCell>
                           </TableRow>
@@ -2891,7 +3489,7 @@ const deleteBall = (index) => {
                 </CardContent>
               </Card>
             )}
-          {activeTab === 4 && (
+          {activeTab === 5 && (
             <Card>
               <CardContent>
                 <Typography variant="h6" gutterBottom>
@@ -2912,26 +3510,40 @@ const deleteBall = (index) => {
               </CardContent>
             </Card>
           )}
-          {activeTab === 5 && (
+          {activeTab === 6 && (
             <Card>
               <CardContent>
                 <Typography variant="h6" gutterBottom>
                   Live Commentary
                 </Typography>
-                <Box sx={{ maxHeight: 400, overflow: 'auto' }}>
-                  {commentary.map((comment, index) => (
-                    <Box key={index} sx={{ mb: 1, p: 1, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
-                      <Typography variant="body2" fontWeight="bold">
-                        {comment.ball} - {comment.batsman} vs {comment.bowler}
-                      </Typography>
-                      <Typography variant="body1" sx={{ mt: 0.5 }}>
-                        {comment.comment}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {comment.timestamp}
-                      </Typography>
-                    </Box>
-                  ))}
+
+                <Box sx={{ maxHeight: 400, overflowY: "auto" }}>
+                  {commentary.length === 0 ? (
+                    <Typography color="text.secondary">
+                      No commentary yet.
+                    </Typography>
+                  ) : (
+
+                    Balls.map((ball, index) => (
+                      <Box key={index}>
+                        <Typography variant="body2" fontWeight="bold">
+                          {ball.over}.{ball.ball} —{" "}
+                          {playerMap[ball.batsmanId]} vs{" "}
+                          {playerMap[ball.bowlerId]}
+                        </Typography>
+
+                        <Typography variant="body1">
+                          {ball.commentary}
+                        </Typography>
+
+                        <Typography variant="caption">
+                          {ball.timestamp
+                            ? new Date(ball.timestamp).toLocaleTimeString()
+                            : ""}
+                        </Typography>
+                      </Box>
+                    ))
+                  )}
                 </Box>
               </CardContent>
             </Card>
@@ -3077,7 +3689,7 @@ const deleteBall = (index) => {
                   onChange={(e) => setNewPlayer(prev => ({ ...prev, fieldingPosition: e.target.value }))}
                 >
                   <MenuItem value="">None</MenuItem>
-                  {Object.values(fieldingPositions).flat().map(position => (
+                  {Object.values(FIELD_POSITION_CATEGORIES).flat().map(position => (
                     <MenuItem key={position} value={position}>{position}</MenuItem>
                   ))}
                 </Select>

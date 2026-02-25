@@ -1,5 +1,5 @@
 // src/pages/FieldPositions.js
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Box,
   Paper,
@@ -66,6 +66,8 @@ import {
   Favorite,
   FavoriteBorder,
 } from '@mui/icons-material';
+import TrackChangesIcon from '@mui/icons-material/TrackChanges'
+import { cricketAPI } from '../services/api';
 
 const INNER_RADIUS = 130;
 const BOUNDARY_RADIUS = 210;
@@ -96,6 +98,50 @@ const POSITION_COORDS = {
 // const positionToX = (pos) => POSITION_COORDS[pos]?.[0] ?? 0;
 // const positionToY = (pos) => POSITION_COORDS[pos]?.[1] ?? 0;
 
+///////////////////////
+
+export function classifyFielders(fielders = []) {
+  //alert("classifyFielders Called");
+  console.log("FIELDERS RECEIVED: ",fielders);
+  console.log("CALSSIFY INPUT: ",fielders);
+  let inner = 0;
+  let outer = 0;
+
+  fielders.forEach(f => {
+    if (!Array.isArray(f.coords)) return;
+
+    const [x, y] = f.coords;
+    const distance = Math.sqrt(x * x + y * y);
+
+    if (distance <= 30) inner++;
+    else outer++;
+  });
+
+  return {
+    innerFielders: inner,
+    outerFielders: outer,
+    totalFielders: inner + outer
+  };
+}
+
+export function resolveFieldingStats({
+  fielders,
+  previousFielders,
+  ballByBall,
+  matchConfig
+}){
+  console.log("resolveFieldingStatsCalled");
+  console.log("About to call classifyFielders ",fielders);
+  const {innerFielders, outerFielders, totalFielders} = classifyFielders(fielders);
+
+  return{
+    innerFielders,
+    outerFielders,
+    totalFielders,
+    positionChanges: 0,
+    currentScenario: matchConfig?.currentScenario || "POWERPLAY"
+  };
+}
 
 
 const normalizePositions = (pos) =>{
@@ -188,16 +234,51 @@ const FIELD_POSITIONS = [
   'Deep Mid-wicket'
 ];
 
-const ChangePositions = ({ fieldingData, isMatchLive, onPositionUpdate, overBall }) => {
+const randomBetween = (min, max) => Math.random() * (max - min) * min;
+
+const RUN_DIRECTION_PRESETS = {
+  offSide: {
+    baseAngle: -30,
+    spread: 20,
+    distance: 140
+  },
+  legSide: {
+    baseAngle: 30,
+    spread: 20,
+    distance: 140
+  },
+  straight: {
+    baseAngle: 0,
+    spread: 10,
+    distance: 160
+  }
+};
+
+const INNER_CIRCLE = ['Slip', 'Gully', 'Silly Point', 'Short Leg', 'Point', 'Cover', 'Mid-off', 'Mid-on','Mid-wicket', 'Square Leg'];
+const OUTER_CIRCLE = ['Third Man', 'Fine Leg', 'Deep Point', 'Deep Cover', 'Long Off', 'Long On', 'Deep Mid-wicket','Deep Square Leg', 'Sweeper Cover', 'Sweeper Leg'];
+
+
+const ChangePositions = ({ fieldingData, fieldingTeamKey, currentInnings, isMatchLive, onPositionUpdate, overBall}) => {
+  console.log("ChangePositions Rendered with data: ",fieldingData);
   const [localPositions, setLocalPositions] = React.useState({});
   const [fieldingMovements, setFieldingMovements] = useState([]);
   console.log("CHANGE POSITION OVERBALL: ",overBall);
 
   React.useEffect(() => {
-    if (fieldingData?.currentPositions) {
-      setLocalPositions(fieldingData.currentPositions);
-    }
-  }, [fieldingData]);
+  if (!fieldingData?.currentPositions) return;
+
+  const mappedPositions = {};
+  Object.values(fieldingData.currentPositions).forEach(item => {
+    mappedPositions[item.player.id] = item;
+  });
+
+  console.log("Mapped Local Positions: ", mappedPositions);
+
+  setLocalPositions(mappedPositions);
+
+  console.log("Local Positions Set: ", localPositions);
+}, [fieldingData]);
+
   const handleLocalPositionChange = (item, newPosition) => {
   const oldPosition = item.position;
 
@@ -220,7 +301,8 @@ const ChangePositions = ({ fieldingData, isMatchLive, onPositionUpdate, overBall
     });
   }
 };
-
+console.log("Fiedling Team Key in ChangePositions: ",fieldingTeamKey);
+console.log("TEAMS in localPsositions: ",Object.values(localPositions).map(p => p.team));
   return (
     <Box sx={{ p: 2 }}>
       <Typography variant="h6" gutterBottom>
@@ -235,7 +317,7 @@ const ChangePositions = ({ fieldingData, isMatchLive, onPositionUpdate, overBall
 
       {isMatchLive &&
         Object.values(localPositions)
-          .filter(p => p.team === 'teamB') // Australia only
+          .filter(p => p.team === fieldingTeamKey) 
           .map((item) => (
             <Box
               key={item.player.id}
@@ -252,7 +334,7 @@ const ChangePositions = ({ fieldingData, isMatchLive, onPositionUpdate, overBall
               <Select
                 size="small"
                 fullWidth
-                value={item.position}
+                value={localPositions[item.player.id]?.position || ""}
                 onChange={(e) =>
                   handleLocalPositionChange(item,e.target.value)
                 }
@@ -270,16 +352,32 @@ const ChangePositions = ({ fieldingData, isMatchLive, onPositionUpdate, overBall
 };
 
 
-const FieldPositions = ({ matchData, players = [], isMatchLive = false, liveFieldingData, overBall, currentDelivery, fieldingMovements = [], onPositionUpdate }) => {
+const FieldPositions = ({ matchData, players = [], isMatchLive = false, liveFieldingData, 
+  overBall, currentDelivery, fieldingMovements = [], onPositionUpdate, currentInnings, fieldingTeamKey, recentBalls, trejactoryCacheRef, pitchCacheRef}) => {
+  
+
+const [fieldingOverrides, setFieldingOverrides] = React.useState({});
+  // Ball Tracking
+  const [fieldView, setFieldView] = React.useState("FIELD");
 
   console.log("FIELD POSITION OVERBALL: ",overBall);
   const allPositions = liveFieldingData?.currentPositions || [];
-  const fieldingTeamPositions = Object.values(allPositions)
-  .filter(p => p.team === 'teamB' && p.position && p.position !== 'None' && normalizePositions(p.position) in POSITION_COORDS);
+  
+  const fieldingTeamPositions = useMemo(() => {
+    if(!players || players.length === 0) return [];
+
+    return players.filter(p => p.fieldingPosition)
+    .map((p, idx) => ({
+      playerId: p.id ?? idx,
+      playerName: p.name,
+      positionName: p.fieldingPosition
+    }));
+  }, [players]);
+
   console.log("LIVE FIELDING DATA:", liveFieldingData);
   //console.log("RENDERING FIELDERS: ", fieldingPositions);
   // Field visualization states
-  const [matchScenario, setMatchScenario] = useState('powerplay');
+  const [matchScenario, setMatchScenario] = useState(null);
   const [isLive, setIsLive] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [activeTab, setActiveTab] = useState(0);
@@ -296,9 +394,124 @@ const FieldPositions = ({ matchData, players = [], isMatchLive = false, liveFiel
     highlightKeyPlayers: true,
   });
 
+  // Ball Trejactory
+  const RUN_TRAJECTORY_MAP = {
+  1: { angle: 35, spread: 25, distance: 120, color: "#ffffff" },
+  2: { angle: 40, spread: 30, distance: 150, color: "#4fc3f7" },
+  3: { angle: 45, spread: 35, distance: 170, color: "#81c784" },
+  4: { angle: 50, spread: 40, distance: 210, color: "#ffca28" },
+  6: { angle: 55, spread: 45, distance: 260, color: "#e53935" }
+};
+
+const PITCH_HEIGHT = 180;
+const buildTrejactoryPath = (angle, distance) => {
+  const cx = 500;
+  const cy = 250 - PITCH_HEIGHT / 2 + 15;
+
+  const rad = (angle * Math.PI) / 180;
+
+  const ex = cx + Math.cos(rad) * distance;
+  const ey = cy - Math.sin(rad) * distance;
+
+  const mx = (cx + ex) / 2;
+  const my = cy - distance * 0.4;
+
+  return `M ${cx} ${cy} Q ${mx} ${my}, ${ex} ${ey}`;
+};
+
+const trejactories = useMemo(() => {
+  return recentBalls
+    .filter(ball => RUN_TRAJECTORY_MAP[ball.runs])
+    .map((ball, index) => {
+      const preset = RUN_TRAJECTORY_MAP[ball.runs];
+
+      if(!trejactoryCacheRef.current[ball.id]){
+        trejactoryCacheRef.current[ball.id] = Math.random() * 360;
+      }
+      const angle = trejactoryCacheRef.current[ball.id];
+
+      const distance =
+        preset.distance +
+        (Math.random() - 0.5) * 30;
+
+      return {
+        id: `${ball.id || index}`,
+        path: buildTrejactoryPath(angle, distance),
+        color: preset.color
+      };
+    });
+}, [recentBalls]);
+
+// Pitch view
+const PITCH = {
+  centerX: 300,
+  
+  bowlerY: 30,
+  batterY: 270,
+
+  pitchMinY: 120,
+  pitchMaxY: 200,
+
+  wideLeft: 260,
+  wideRight: 340,
+};
+
+const buildPitchPath = ({ swing, pitchY, endX }) => {
+  const startX = PITCH.centerX;
+  const startY = PITCH.bowlerY;
+
+  const bounceX = PITCH.centerX + swing * 20;
+  const bounceY = pitchY;
+
+  const endY = PITCH.batterY;
+
+  return `
+    M ${startX} ${startY}
+    Q ${startX} ${(startY + bounceY) / 2},
+      ${bounceX} ${bounceY}
+    Q ${bounceX} ${(bounceY + endY) / 2},
+      ${endX} ${endY}
+  `;
+};
+
   // Enhanced API data states
   const [fieldingPositions, setFieldingPositions] = useState([]);
-  const [fieldingStats, setFieldingStats] = useState({});
+  
+  const fieldingStats = React.useMemo(() => {
+    if(!Array.isArray(fieldingTeamPositions)){
+      return{
+        innerFielders: 0,
+        outerFielders: 0,
+        totalFielders: 0,
+        positionChanges: 0,
+        avgChangeRate: '0.0/over',
+        currentScenario: 'POWERPLAY',
+      };
+    }
+    let inner = 0;
+    let outer = 0;
+
+    fieldingTeamPositions.forEach(f => {
+      if(INNER_CIRCLE.includes(f.positionName)) inner++;
+      else if(OUTER_CIRCLE.includes(f.positionName)) outer++;});
+
+      const over = matchData?.currentOver || 1;
+
+      const totalOvers = Math.max(over, 1);
+
+      const avgChangeRate = (fieldingMovements.length / totalOvers).toFixed(2);
+      const avgChangesPerOver = (fieldingMovements.length / totalOvers).toFixed(1);
+
+      return {
+        innerFielders: inner,
+        outerFielders: outer,
+        totalFielders: fieldingTeamPositions.length,
+        avgChangeRate,
+        avgChangesPerOver,
+        currentScenario: over <= 6 ? 'POWERPLAY' : over <= 15 ? 'MIDDLE OVERS' : 'DEATH OVERS',
+      };
+    }, [fieldingTeamPositions, fieldingMovements, matchData?.currentOver]);
+
   const [playerFieldingStats, setPlayerFieldingStats] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -311,6 +524,9 @@ const FieldPositions = ({ matchData, players = [], isMatchLive = false, liveFiel
   const [favoritePositions, setFavoritePositions] = useState([]);
   const [autoPositionMode, setAutoPositionMode] = useState(false);
   const [movementSpeed, setMovementSpeed] = useState('normal');
+
+  /////////////////
+  const [currentFieldingPositions, setCurrentFieldingPositions] = useState([]);
 
   // const [manualPositions, setManualPositions] = useState([]);
   // const [livePositions, setLivePositions] = useState([]);
@@ -416,24 +632,25 @@ useEffect(() => {
     }
 
   };
+  
 
   // Enhanced field positions with more metadata
   const enhancedFieldingPositionsList = [
-    { name: 'Slip', type: 'catching', risk: 'high', impact: 'high', description: 'Catches edges from batsman' },
-    { name: 'Gully', type: 'catching', risk: 'medium', impact: 'high', description: 'Between slips and point' },
-    { name: 'Point', type: 'saving', risk: 'low', impact: 'medium', description: 'Saves cover drive' },
-    { name: 'Cover', type: 'saving', risk: 'low', impact: 'medium', description: 'Off-side fielding' },
-    { name: 'Mid-off', type: 'saving', risk: 'low', impact: 'medium', description: 'Straight fielding off-side' },
-    { name: 'Mid-on', type: 'saving', risk: 'low', impact: 'medium', description: 'Straight fielding on-side' },
-    { name: 'Mid-wicket', type: 'saving', risk: 'low', impact: 'medium', description: 'On-side saving singles' },
-    { name: 'Square Leg', type: 'saving', risk: 'low', impact: 'medium', description: 'Leg-side fielding' },
-    { name: 'Fine Leg', type: 'saving', risk: 'low', impact: 'low', description: 'Behind square leg side' },
-    { name: 'Third Man', type: 'saving', risk: 'low', impact: 'low', description: 'Behind off-side' },
-    { name: 'Long Off', type: 'boundary', risk: 'low', impact: 'high', description: 'Deep off-side boundary' },
-    { name: 'Long On', type: 'boundary', risk: 'low', impact: 'high', description: 'Deep on-side boundary' },
-    { name: 'Deep Square', type: 'boundary', risk: 'low', impact: 'high', description: 'Deep leg-side boundary' },
-    { name: 'Deep Cover', type: 'boundary', risk: 'low', impact: 'high', description: 'Deep off-side boundary' },
-    { name: 'Sweeper', type: 'boundary', risk: 'low', impact: 'medium', description: 'Covering large boundary area' }
+    { name: 'Slip', type: 'catching', scenario: 'powerplay', risk: 'high', impact: 'high', description: 'Catches edges from batsman' },
+    { name: 'Gully', type: 'catching', scenario: 'powerplay', risk: 'medium', impact: 'high', description: 'Between slips and point' },
+    { name: 'Point', type: 'saving', scenario: 'powerplay', risk: 'low', impact: 'medium', description: 'Saves cover drive' },
+    { name: 'Cover', type: 'saving', scenario: 'middleOvers', risk: 'low', impact: 'medium', description: 'Off-side fielding' },
+    { name: 'Mid-off', type: 'saving', scenario: 'middleOvers', risk: 'low', impact: 'medium', description: 'Straight fielding off-side' },
+    { name: 'Mid-on', type: 'saving', scenario: 'middleOvers', risk: 'low', impact: 'medium', description: 'Straight fielding on-side' },
+    { name: 'Mid-wicket', type: 'saving', scenario:'middleOvers' , risk:'low' , impact:'medium' , description:'On-side saving singles'},
+    { name:'Square Leg' , type:'saving' , scenario:'middleOvers' , risk:'low' , impact:'medium' , description:'Leg-side fielding'},
+    { name:'Fine Leg' , type:'saving' , scenario:'middleOvers' , risk:'low' , impact:'low' , description:'Behind square leg side'},
+    { name: 'Third Man', type: 'saving', scenario: 'deathOvers', risk: 'low', impact: 'low', description: 'Behind off-side' },
+    { name: 'Long Off', type: 'boundary', scenario: 'deathOvers', risk: 'low', impact: 'high', description: 'Deep off-side boundary' },
+    { name: 'Long On', type: 'boundary', scenario:'deathOvers', risk: 'low', impact: 'high', description: 'Deep on-side boundary' },
+    { name: 'Deep Square', type: 'boundary',scenario:'deathOvers', risk: 'low', impact: 'high', description: 'Deep leg-side boundary' },
+    { name: 'Deep Cover', type: 'boundary',scenario:'deathOvers', risk: 'low', impact: 'high', description: 'Deep off-side boundary' },
+    { name: 'Sweeper', type: 'boundary',scenario:'deathOvers', risk: 'low', impact: 'medium', description: 'Covering large boundary area' }
   ];
 
   useEffect(() => {
@@ -481,6 +698,18 @@ useEffect(() => {
     }
   }, [matchData]);
 
+  //////////////////
+  useEffect(() => {
+    if(players?.length){
+      setCurrentFieldingPositions(
+        players.map(p => ({
+          playerId: p.id,
+          playerName: `${p.firstName} ${p.lastName}`,
+          positionName: p.fieldingPosition
+        }))
+      );
+    }
+  }, [players]);
   // Enhanced auto-refresh when live
   useEffect(() => {
     if (!isLive || !isMatchLive) return;
@@ -497,44 +726,37 @@ useEffect(() => {
 
   // Enhanced API functions
   const loadFieldingData = async () => {
-    if(fieldSettings.showLiveTracking) return;
-    if (!matchData?.id) return;
-    
-    try {
-      setLoading(true);
-      setError(null);
+  if (!matchData?.id) return;
 
-      const [positions, movements, stats] = await Promise.all([
-        fieldPositionAPI.getFieldPositions(matchData.id),
-        fieldPositionAPI.getFieldMovements(matchData.id, 100),
-        fieldPositionAPI.getFieldingStats(matchData.id),
-      ]);
-      if(!fieldSettings.showLiveTracking){
-        setFieldingPositions(positions || []);
-      }
-      
-      if(!fieldSettings.showLiveTracking){
-        setFieldingMovements(movements || []);
-      }
-      
-      setFieldingStats(stats || {});
+  try {
+    setLoading(true);
+    setError(null);
 
-      // Load individual player stats
-      if (positions && positions.length > 0) {
-        loadPlayerFieldingStats(positions);
-      }
+    const [positions, movements, stats] = await Promise.all([
+      fieldPositionAPI.getFieldPositions(matchData.id),
+      fieldPositionAPI.getFieldMovements(matchData.id, 100),
+      fieldPositionAPI.getFieldingStats(matchData.id),
+    ]);
 
-      // Notify parent component
-      if (onFieldingUpdate) {
-        onFieldingUpdate(positions);
-      }
-    } catch (err) {
-      setError(err.message);
-      console.error('Error loading fielding data:', err);
-    } finally {
-      setLoading(false);
+    setFieldingPositions(positions || []);
+    setFieldingStats(stats || {
+      innerFielders: 0,
+      outerFielders: 0,
+      totalFielders: 0,
+      positionChanges: 0,
+      currentScenario: "POWERPLAY",
+    });
+
+    if (fieldSettings.showLiveTracking) {
+      setFieldingMovements(movements || []);
     }
-  };
+
+  } catch (err) {
+    setError(err);
+  } finally {
+    setLoading(false);
+  }
+};
 
   const loadPlayerFieldingStats = async (positions) => {
     const stats = {};
@@ -550,79 +772,46 @@ useEffect(() => {
     setPlayerFieldingStats(stats);
   };
 
-  // Position percentage
-//   const positionToX = (pos) => {
-//   const map = {
-//     'Slip': '48%',
-//     'Gully': '44%',
-//     'Point': '30%',
-//     'Cover': '25%',
-//     'Mid-off': '40%',
-//     'Mid-on': '60%',
-//     'Mid-wicket': '70%',
-//     'Square Leg': '75%',
-//     'Fine Leg': '85%',
-//     'Third Man': '15%',
-//     'Long Off': '35%',
-//     'Long On': '65%'
-//   };
-//   return map[pos] || '50%';
-// };
-
-// const positionToY = (pos) => {
-//   const map = {
-//     'Slip': '35%',
-//     'Gully': '38%',
-//     'Point': '45%',
-//     'Cover': '50%',
-//     'Mid-off': '55%',
-//     'Mid-on': '55%',
-//     'Mid-wicket': '50%',
-//     'Square Leg': '45%',
-//     'Fine Leg': '60%',
-//     'Third Man': '60%',
-//     'Long Off': '70%',
-//     'Long On': '70%'
-//   };
-//   return map[pos] || '50%';
-// };
-
   const handleApplyScenario = async (scenario) => {
-    try {
-      setLoading(true);
-      const result = await fieldPositionAPI.applyFieldingScenario({
-        matchId: matchData.id,
-        fieldingScenario: scenario,
-        overNumber: currentOver,
-      });
-      
-      setFieldingPositions(result || []);
-      setMatchScenario(scenario);
-      setSuccess(`Applied ${fieldScenarios[scenario]?.name || scenario} successfully`);
-      loadFieldingData();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
+  try {
+    setLoading(true);
+
+    const result = await fieldPositionAPI.applyFieldingScenario({
+      matchId: matchData.id,
+      fieldingScenario: scenario,
+      overNumber: currentOver,
+    });
+
+    console.log("Scenario response:", result);
+
+    setMatchScenario(result.scenario);          
+    setFieldingPositions(result.positions || []); 
+    setSuccess(`Applied ${result.scenario} successfully`);
+    loadFieldingData();
+  } catch (err) {
+    setError(err.message);
+  } finally {
+    setLoading(false);
+  }
+};
 
 const handlePositionUpdate = (item, newPosition) => {
-  const oldPosition = localPositions[item.player.id]?.position;
- 
-  setLocalPositions(prev => ({
-    ...prev,
-    [player.id]: {
-      ...prev[player.id],
-      position: newPosition
-    }
-  }));
-   
+  const playerId = item.player.id;
+  const oldPosition = item.position;
+
+  setCurrentFieldingPositions(prev =>
+    prev.map(p =>
+      p.playerId === playerId
+        ? { ...p, positionName: newPosition }
+        : p
+    )
+  );
+
   if (oldPosition && oldPosition !== newPosition) {
     handlePositionChange({
-      playerId: player.id,
-      playerName: `${player.firstName} ${player.lastName}`,
-      teamName: player.team,
+      playerId,
+      playerName: `${item.player.firstName} ${item.player.lastName}`,
+      teamName: item.team,
       from: oldPosition,
       to: newPosition
     });
@@ -630,6 +819,14 @@ const handlePositionUpdate = (item, newPosition) => {
 };
 
   // New enhanced functions
+  ////////////////////////
+  // const [recommendations, setRecommendations] = useState([]);
+  // useEffect(() => {
+  //   cricketAPI.getFieldRecommendations(currentOver)
+  //   .then(res => setRecommendations(res.data))
+  //   .catch(err => console.error(err));
+  // }, [currentOver]);
+
   const optimizeFieldPositions = () => {
     // AI-powered field position optimization
     // const optimizedPositions = [...fieldingPositions];
@@ -689,11 +886,59 @@ const handlePositionUpdate = (item, newPosition) => {
     }
   };
 
+
+  const matchSituation = React.useMemo(() => {
+    if(!matchData){
+      return{
+        currentOver:'-',
+        scenario:'-',
+        trackingMode: 'INACTIVE',
+        matchStatus: 'INACTIVE',
+        aiOptimization: 'OFF',
+      };
+    }
+    const currentOver = `${matchData.currentOver || 0}.${matchData.currentBall || 0}`;
+    let scenario = "MIDDLE OVERS";
+    if(matchData.currentOver <= 6) scenario = "POWERPLAY (Overs 1-6)";
+    else if(matchData.currentOver >= 15) scenario = "DEATH OVERS";
+    return{
+      currentOver,
+      scenario,
+      trackingMode: isMatchLive ? "LIVE TRACKING" : "DEMO MODE",
+      matchStatus: isMatchLive ? "ACTIVE MATCH" : "INACTIVE MATCH",
+      aiOptimization: fieldSettings?.optimizeFieldPositions ? "ON" : "OFF",
+    };
+  }, [matchData, isMatchLive, fieldSettings]);  
+
   // Enhanced Field Visualization with new features
-  const FieldVisualization = () => {
+  const FieldVisualization = ({
+    fieldingPositions,
+    fieldSettings,
+    fieldingStats,
+    isMatchLive,
+    onPlayerClick
+  }) => {
+
+    if(!Array.isArray(fieldingPositions)){
+      return(
+        <Typography color="text.secondary">Waiting for field data...</Typography>
+      );
+    }
+
+    const positionMap = React.useMemo(() => {
+    const map = {};
+    fieldingPositions.forEach(p => {
+      if (p?.playerId && p?.positionName) {
+        map[p.playerId] = normalizePositions(p.positionName);
+      }
+    });
+    return map;
+  }, [fieldingPositions]);
+
     const showLiveFielding = fieldSettings.showLiveTracking && fieldingPositions.length > 0;
 
 const stableFieldingPositions = React.useMemo(() => {
+  console.log("StableFieldingPositions recompute", fieldingPositions);
   if (!Array.isArray(fieldingPositions) || fieldingPositions.length === 0) {
     return [];
   }
@@ -701,10 +946,23 @@ const stableFieldingPositions = React.useMemo(() => {
     .filter(f => {
       if (!f?.playerId || !f?.positionName) return false;
       const key = normalizePositions(f.positionName);
+      if(!POSITION_COORDS[key]) { console.warn('Missing coords key: ',f.positionName, key); }
       return Boolean(POSITION_COORDS[key]);
     })
     .sort((a, b) => a.playerId - b.playerId);
 }, [fieldingPositions]);  
+
+const preset = RUN_DIRECTION_PRESETS.offSide;
+
+const angle =
+  preset.baseAngle +
+  randomBetween(-preset.spread / 2, preset.spread / 2);
+
+const distance =
+  preset.distance + randomBetween(-15, 15);
+
+const path = buildTrejactoryPath(angle, distance); 
+
 
 //////////////////////////////////////
 
@@ -794,6 +1052,31 @@ const stableFieldingPositions = React.useMemo(() => {
                 />
               )}
 
+              {/* Ball Trejactory */}
+              <svg
+                viewBox="0 0 1000 500"
+                width="100%"
+                height="100%"
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  pointerEvents: 'none'
+                }}
+              >
+                {trejactories.map(traj => (
+                  <path
+                    key={traj.id}
+                    d={traj.path}
+                    stroke={traj.color}
+                    strokeWidth="3"
+                    fill="none"
+                    strokeLinecap="round"
+                    opacity="0.85"
+                  />
+                ))}
+              </svg>
+
               {/* Boundary Circle */}
               <Box 
               sx ={{
@@ -810,47 +1093,19 @@ const stableFieldingPositions = React.useMemo(() => {
               />
 
               {/* Fielders */}
-              
-              {fieldingPositions
-              .filter((fielder) => {
-                if(!fielder) return false;
-                
-                //if (fielder.team != fieldingTeam) return false;
-                if(!fielder.positionName) return false;
+              {currentFieldingPositions.map((fielder) => {
                 const positionName = fielder.positionName;
                 const key = normalizePositions(positionName);
-                return Boolean(POSITION_COORDS[key]);
-                //const coords = POSITION_COORDS[key];
-              })
-              .map((fielder) => {
-                const positionName = fielder.positionName || fielder.position;
-                const key = normalizePositions(positionName);
                 const coords = POSITION_COORDS[key];
-                if(!coords) return null;
-                const [x,y] = POSITION_COORDS[key];
 
-                console.log('RENDERING: ',fielder.playerName,positionName,coords);
-                
-                const isFavorite = favoritePositions.includes(fielder.positionName);
-                const playerStats = playerFieldingStats[fielder.playerId];
-                const isKeyPlayer = fieldSettings.highlightKeyPlayers && playerStats?.performanceRating > 7;
-                
+                if (!coords) return null;
+
+                const [x, y] = coords;
+
                 return (
                   <Tooltip 
-                    key={`${fielder.playerId}`} 
-                    title={
-                      <Box>
-                        <Typography variant="subtitle2">{fielder.playerName || 'Unknown Player'}</Typography>
-                        <Typography variant="body2">Position: {fielder.positionName || 'Unknown'}</Typography>
-                        <Typography variant="body2">Team: {fielder.teamName || 'Unknown Team'}</Typography>
-                        {playerStats && (
-                          <>
-                            <Typography variant="body2">Rating: {playerStats.performanceRating}/10</Typography>
-                            <Typography variant="body2">Catches: {playerStats.catches || 0}</Typography>
-                          </>
-                        )}
-                      </Box>
-                    }
+                    key={fielder.playerId}
+                    title={fielder.playerName}
                     arrow
                   >
                     <Box
@@ -861,84 +1116,40 @@ const stableFieldingPositions = React.useMemo(() => {
                         transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
                         cursor: 'pointer',
                         transition: 'all 0.3s ease',
-                        '&:hover': {
-                          transform: 'translate(-50%, -50%) scale(1.3)',
-                        },
                       }}
                       onClick={() => handlePlayerClick(fielder)}
                     >
-                      {fieldSettings.showCircles && (
-                        <Box
-                          sx={{
-                            position: 'absolute',
-                            top: '50%',
-                            left: '50%',
-                            transform: 'translate(-50%, -50%)',
-                            width: isKeyPlayer ? 70 : 60,
-                            height: isKeyPlayer ? 70 : 60,
-                            borderRadius: '50%',
-                            border: `2px dashed ${
-                              fielder.fieldCircle === 'inner' ? 
-                              'rgba(255,255,255,0.5)' : 'rgba(255,215,0,0.5)'
-                            }`,
-                            opacity: 0.6,
-                            animation: isKeyPlayer ? 'pulse 2s infinite' : 'none',
-                            '@keyframes pulse': {
-                              '0%': { transform: 'translate(-50%, -50%) scale(1)' },
-                              '50%': { transform: 'translate(-50%, -50%) scale(1.1)' },
-                              '100%': { transform: 'translate(-50%, -50%) scale(1)' },
-                            }
-                          }}
-                        />
-                      )}
-                      <Badge
-                        badgeContent={isFavorite ? "★" : 0}
-                        color="warning"
-                        overlap="circular"
+                      <Avatar
+                        sx={{
+                          width: 40,
+                          height: 40,
+
+                          background: 'radial-gradient(circle at top left, #ffffff, #cfd8dc)',
+                          color: '#263238',
+
+                          boxShadow: `
+                            0 4px 10px rgba(0,0,0,0.35),
+                            inset 0 1px 2px rgba(255,255,255,0.8)
+                          `,
+
+                          fontWeight: 700,
+                          fontSize: '0.95rem',
+                          textShadow: '0 1px 2px rgba(0,0,0,0.4)',
+
+                          transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+
+                          '&:hover': {
+                            transform: 'scale(1.15)',
+                            boxShadow: `
+                              0 6px 14px rgba(0,0,0,0.45),
+                              0 0 8px rgba(255,255,255,0.8)
+                            `,
+                          },
+                        }}
                       >
-                        <Avatar
-                          sx={{
-                            bgcolor: fielder.teamName === 'TeamA' ? '#1976d2' : '#d32f2f',
-                            width: isKeyPlayer ? 45 : 40,
-                            height: isKeyPlayer ? 45 : 40,
-                            border: `2px solid ${isKeyPlayer ? 'gold' : 'white'}`,
-                            fontSize: '0.8rem',
-                            fontWeight: 'bold',
-                            boxShadow: isKeyPlayer ? '0 0 10px gold' : 'none',
-                          }}
-                        >
-                          {fieldSettings.showNames ? 
-                            (fielder.playerName?.split(' ').map(n => n[0]).join('') || 'F') : 'F'
-                          }
-                        </Avatar>
-      
-                      </Badge>
-                      {fieldSettings.showRoles && (
-                        <Typography
-                          variant="caption"
-                          sx={{
-                            position: 'absolute',
-                            top: '100%',
-                            left: '50%',
-                            transform: 'translateX(-50%)',
-                            color: 'white',
-                            fontWeight: 'bold',
-                            textShadow: '1px 1px 2px black',
-                            whiteSpace: 'nowrap',
-                            mt: 0.5,
-                            maxWidth: 80,
-                            textOverflow: 'ellipsis',
-                            overflow: 'hidden',
-                            bgcolor: 'rgba(0,0,0,0.7)',
-                            px: 0.5,
-                            borderRadius: 1,
-                          }}
-                        >
-                          {fielder.positionName || 'Position'}
-                        </Typography>
-                      )}
+                        {fielder.playerName?.[0] || 'F'}
+                      </Avatar>
                     </Box>
-                    
                   </Tooltip>
                 );
               })}
@@ -1165,7 +1376,18 @@ const stableFieldingPositions = React.useMemo(() => {
   );
 
   // Enhanced Field Stats with more metrics
-  const FieldStats = () => (
+  const FieldStats = ({
+    fieldingStats,
+    currentOver,
+    matchScenario,
+    isMatchLive,
+    loading
+  }) => {
+    console.log("FieldStats render: ",fieldingStats);
+    if(!fieldingStats){
+      return <Typography>No fielding data available</Typography>;
+    }
+    return (
     <Grid container spacing={2}>
       <Grid item xs={12} md={6}>
         <Card>
@@ -1174,10 +1396,10 @@ const stableFieldingPositions = React.useMemo(() => {
               <Analytics />
               Fielding Statistics
             </Typography>
-            {loading && <LinearProgress sx={{ mb: 2 }} />}
+            
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Typography>Inner Circle Fielders:</Typography>
+                <Typography>Inner Circle Fielders:{fieldingStats.innerFielders ?? "-"}</Typography>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <Chip label={fieldingStats.innerFielders || 0} color="primary" size="small" />
                   <CircularProgress 
@@ -1188,7 +1410,7 @@ const stableFieldingPositions = React.useMemo(() => {
                 </Box>
               </Box>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Typography>Outer Circle Fielders:</Typography>
+                <Typography>Outer Circle Fielders:{fieldingStats.outerFielders ?? "-"}</Typography>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <Chip label={fieldingStats.outerFielders || 0} color="secondary" size="small" />
                   <CircularProgress 
@@ -1200,19 +1422,24 @@ const stableFieldingPositions = React.useMemo(() => {
                 </Box>
               </Box>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Typography>Total Fielders:</Typography>
+                <Typography>Total Fielders:{fieldingStats.totalFielders ?? "-"}</Typography>
                 <Chip label={fieldingStats.totalFielders || 0} color="success" size="small" />
               </Box>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Typography>Position Changes:</Typography>
-                <Chip label={fieldingStats.positionChanges || 0} color="info" size="small" />
+                <Typography>Position Changes:{fieldingStats.positionChanges ?? "-"}</Typography>
+                <Chip label={`${fieldingStats.positionChanges || 0}/over`} color="info" size="small" />
               </Box>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <Typography>Avg. Change Rate:</Typography>
                 <Chip 
-                  label={`${((fieldingStats.positionChanges || 0) / (currentOver || 1)).toFixed(1)}/over`} 
+                  label={`${fieldingStats.avgChangeRate} / over`} 
                   size="small" 
                   variant="outlined" 
+                />
+                <Chip
+                label={fieldingStats.avgChangesPerOver}
+                size="small"
+                color='info'
                 />
               </Box>
             </Box>
@@ -1275,6 +1502,7 @@ const stableFieldingPositions = React.useMemo(() => {
       </Grid>
     </Grid>
   );
+};
 
   // Fixed Player Statistics Dialog
   const PlayerStatsDialog = () => (
@@ -1369,7 +1597,80 @@ const stableFieldingPositions = React.useMemo(() => {
   );
 
   // Enhanced Fielding Analysis with more insights
-  const FieldingAnalysis = () => (
+  const FieldingAnalysis = ({currentOver, matchScenario}) => {
+    const [recommendations, setRecommendations] = React.useState([]);
+    const [loading, setLoading] = React.useState(false);
+
+    React.useEffect(() => {
+      console.log("FieldingAnalysis currentOver:", currentOver);  
+      if(currentOver === undefined || currentOver === null) return;
+      setLoading(true);
+
+      cricketAPI.getFieldRecommendations(currentOver)
+      .then(res => {
+        console.log("Backend response: ",res.data);
+        setRecommendations(res.data || []);
+      })
+      .catch(err => {
+        console.error("Fielding analysis error:", err);
+        setRecommendations([]);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  }, [currentOver]);
+
+  const [fieldingStrategy, setFieldingStrategy] = React.useState({
+      title: "",
+      description: "",
+      keyPositions: []
+    });
+
+    useEffect(() => { 
+      if(currentOver === null || currentOver === undefined) return;
+      if(currentOver < 1){
+        setMatchScenario('powerplay');
+      }
+      else if(currentOver >=1){
+        setMatchScenario('middleOvers');
+      }
+      else{
+        setMatchScenario('deathOvers');
+      }
+    }, [currentOver]);  
+  
+    React.useEffect(() => {
+  if (currentOver === null || currentOver === undefined) return;
+
+  if (currentOver <= 6) {
+    setFieldingStrategy({
+      title: "Aggressive field setting",
+      description: "Attack with slips and close fielders to take early wickets",
+      keyPositions: ["Slip", "Gully"]
+    });
+  } 
+  else if (currentOver <= 10) {
+    setFieldingStrategy({
+      title: "Balanced middle-overs setup",
+      description: "Protect boundaries while building pressure",
+      keyPositions: ["Cover", "Mid Wicket"]
+    });
+  } 
+  else {
+    setFieldingStrategy({
+      title: "Death over defensive setup",
+      description: "Save boundaries and restrict big hits",
+      keyPositions: ["Long On", "Deep Mid Wicket", "Third Man"]
+    });
+  }
+}, [currentOver]);
+
+  useEffect(() => {
+    console.log("Fielding analysis scenario: ",matchScenario);
+  }, [matchScenario]);
+
+
+    return (
     <Grid container spacing={3}>
       <Grid item xs={12} md={6}>
         <Card>
@@ -1389,7 +1690,7 @@ const stableFieldingPositions = React.useMemo(() => {
               <Typography variant="subtitle2" gutterBottom>Key Positions:</Typography>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
                 {enhancedFieldingPositionsList
-                  .filter(pos => pos.type === 'catching' || (matchScenario === 'deathOvers' && pos.type === 'boundary'))
+                  .filter(pos => pos.scenario === matchScenario)
                   .slice(0, 4)
                   .map((pos, index) => (
                     <Chip 
@@ -1402,21 +1703,39 @@ const stableFieldingPositions = React.useMemo(() => {
                   ))}
               </Box>
 
-              <Typography variant="subtitle2" gutterBottom>Recommended Changes:</Typography>
-              <List dense>
-                <ListItem>
-                  <ListItemIcon>
-                    <RadioButtonChecked sx={{ color: 'success.main', fontSize: 16 }} />
-                  </ListItemIcon>
-                  <ListItemText primary="Consider adding extra slip for new batter" />
-                </ListItem>
-                <ListItem>
-                  <ListItemIcon>
-                    <RadioButtonChecked sx={{ color: 'warning.main', fontSize: 16 }} />
-                  </ListItemIcon>
-                  <ListItemText primary="Move fine leg squarer for this bowler" />
-                </ListItem>
-              </List>
+              <Box sx={{ mt: 3 }}>
+                <Typography variant="subtitle1" gutterBottom>
+                  Recommended Changes
+                </Typography>
+
+                {recommendations.length === 0 ? (
+                  <Typography color="text.secondary">
+                    No suggestions at this time
+                  </Typography>
+                ) : (
+                  recommendations.map((rec, i) => (
+                    <Box
+                      key={i}
+                      sx={{
+                        p: 1.5,
+                        mb: 1,
+                        borderRadius: 1,
+                        bgcolor: 'rgba(0,0,0,0.04)'
+                      }}
+                    >
+                      <Typography fontWeight="bold">
+                        {rec.playerName}
+                      </Typography>
+                      <Typography variant="body2">
+                        {rec.fromPosition} → {rec.toPosition}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {rec.reason}
+                      </Typography>
+                    </Box>
+                  ))
+                )}
+              </Box>
             </Box>
           </CardContent>
         </Card>
@@ -1512,6 +1831,7 @@ const stableFieldingPositions = React.useMemo(() => {
       </Grid>
     </Grid>
   );
+};
 
   const handleTabChange = (event, newValue) => {
     setActiveTab(newValue);
@@ -1541,9 +1861,50 @@ const stableFieldingPositions = React.useMemo(() => {
   ////////////////////////
   
 
- const handlePositionChange = (payload) => {
+const handlePositionChange = (payload) => {
+  setFieldingOverrides(prev => ({
+    ...prev,
+    [payload.playerId]: payload.to
+  }));
+
   onPositionUpdate(payload);
- }
+};
+
+ const changePositionData = React.useMemo(() => {
+  if (!players || players.length === 0) {
+    return { currentPositions: [] };
+  }
+
+  return {
+    currentPositions: players.map(p => ({
+      player: {
+        id: p.id,
+        firstName: p.firstName,
+        lastName: p.lastName
+      },
+      team: p.team || null,
+      position: p.fieldingPosition || null
+    }))
+  };
+}, [players]);
+
+const ballsToDisplay = useMemo(() => {
+  return recentBalls.map((ball, idx) => {
+    const baseAngle = 270; // straight down pitch
+    const angleVariance = (Math.random() - 0.5) * 30;
+
+    return {
+      ...ball,
+      trajectory: {
+        color:
+          ball.runs === 6 ? "#e53935" :
+          ball.runs === 4 ? "#fb8c00" :
+          ball.runs === 0 ? "#90a4ae" :
+          "#43a047"
+      }
+    };
+  });
+}, [recentBalls]);
 
   return (
     <Box>
@@ -1572,8 +1933,10 @@ const stableFieldingPositions = React.useMemo(() => {
         <Grid container spacing={3} alignItems="center">
           <Grid item xs={12} md={3}>
             <FormControl fullWidth>
-              <InputLabel>Field Scenario</InputLabel>
+              <InputLabel id="field-scenario-label" shrink={Boolean(matchScenario)}>Field Scenario</InputLabel>
               <Select
+                labelId="field-scenario-label"
+                id="field-scenario"
                 value={matchScenario}
                 label="Field Scenario"
                 onChange={(e) => handleApplyScenario(e.target.value)}
@@ -1633,7 +1996,7 @@ const stableFieldingPositions = React.useMemo(() => {
               </Typography>
 
               <Chip 
-                label={`Over: ${currentOver.toFixed(1)}`} 
+                label={`Over: ${Number(currentOver || 0).toFixed(1)}`} 
                 color="info" 
                 variant="outlined" 
               />
@@ -1672,6 +2035,24 @@ const stableFieldingPositions = React.useMemo(() => {
                 }
                 label="Stars"
               />
+
+              <Box sx={{ display: "flex", gap: 1, mt: 1 }}>
+              <Button
+                size="small"
+                variant={fieldView === "FIELD" ? "contained" : "outlined"}
+                onClick={() => setFieldView("FIELD")}
+              >
+                Field View
+              </Button>
+
+              <Button
+                size="small"
+                variant={fieldView === "PITCH" ? "contained" : "outlined"}
+                onClick={() => setFieldView("PITCH")}
+              >
+                Pitch Trajectory
+              </Button>
+            </Box>
             </Box>
           </Grid>
         </Grid>
@@ -1681,28 +2062,130 @@ const stableFieldingPositions = React.useMemo(() => {
         <Tabs value={activeTab} onChange={handleTabChange}>
           <Tab icon={<LocationOn />} label="Field Visualization" />
           <Tab icon={<Analytics />} label="Field Statistics" />
-          <Tab label ="Change Position" />
+          <Tab icon={<TrackChanges />} label="Change Position" />
           <Tab icon={<Timeline />} label="Position History" />
           <Tab icon={<Settings />} label="Field Analysis" />
+          
         </Tabs>
       </Paper>
 
       {activeTab === 0 && (
         <Grid container spacing={3}>
           <Grid item xs={12}>
+
+          {/* View switch buttons */}
+          <Box sx={{ display: "flex", gap: 1, mb: 2 }}>
+            <Button
+              size="small"
+              variant={fieldView === "FIELD" ? "contained" : "outlined"}
+              onClick={() => setFieldView("FIELD")}
+            >
+              Field View
+            </Button>
+
+            <Button
+              size="small"
+              variant={fieldView === "PITCH" ? "contained" : "outlined"}
+              onClick={() => setFieldView("PITCH")}
+            >
+              Pitch Trajectory
+            </Button>
+          </Box>
+
+          {/* FIELD VIEW (unchanged, all handlers intact) */}
+          {fieldView === "FIELD" && (
             <FieldVisualization
-            positions={fieldingTeamPositions}
-            isMatchLive={isMatchLive} 
-            //overBall={overBall}
-            fieldingMovements={fieldingMovements}/>
-          </Grid>
+              positions={allPositions}
+              fieldingPositions={currentFieldingPositions}
+              fieldSettings={fieldSettings}
+              fieldingStats={fieldingStats}
+              isMatchLive={isMatchLive}
+              fieldingMovements={fieldingMovements}
+              onPlayerClick={handlePlayerClick}
+            />
+          )}
+
+          {/* PITCH VIEW */}
+          {fieldView === "PITCH" && (
+            <Box sx={{ mt: 2 }}>
+              <svg width="600" height="300" viewBox="0 0 600 300">
+
+              {/* Background */}
+              <rect x="0" y="0" width="600" height="300" fill="#d8d1c4" />
+
+              {/* Pitch strip */}
+              <rect x="250" y="20" width="100" height="260" fill="#bfa77a" />
+
+              {/* Stumps */}
+              {[295, 305, 315].map(x => (
+                <rect key={`bat-${x}`} x={x} y={20} width="5" height="15" fill="#fff" />
+              ))}
+
+              {[295, 305, 315].map(x => (
+                <rect key={`bowl-${x}`} x={x} y={265} width="5" height="15" fill="#fff" />
+              ))}
+
+              {/* 🚨 TRAJECTORIES MUST BE LAST */}
+              {ballsToDisplay.map((ball) => {
+                if (!pitchCacheRef.current[ball.id]) {
+                  pitchCacheRef.current[ball.id] = {
+                    swing: (Math.random() - 0.5) * 1.5,
+
+                    pitchY:
+                      PITCH.pitchMinY +
+                      Math.random() * (PITCH.pitchMaxY - PITCH.pitchMinY),
+
+                    endX:
+                      PITCH.wideLeft +
+                      Math.random() * (PITCH.wideRight - PITCH.wideLeft),
+                  };
+                }
+
+                const trajectory = pitchCacheRef.current[ball.id];
+
+                return (
+                  <g key={ball.id}>
+                    <path
+                      d={buildPitchPath(trajectory)}
+                      stroke={ball.trajectory?.color || "#4a90e2"}
+                      strokeWidth="4"
+                      fill="none"
+                      opacity="0.85"
+                      strokeLinecap="round"
+                    />
+
+                    {/* Pitch marker */}
+                    <circle
+                      cx={PITCH.centerX + trajectory.swing * 20}
+                      cy={trajectory.pitchY}
+                      r="4"
+                      fill={ball.trajectory?.color || "#4a90e2"}
+                    />
+                  </g>
+                );
+              })}
+
+            </svg>
+            </Box>
+          )}
+
+</Grid>
         </Grid>
       )}
 
       {activeTab === 1 && (
         <Grid container spacing={3}>
           <Grid item xs={12}>
-            <FieldStats />
+            <FieldStats
+            fieldingStats={fieldingStats}
+            currentOver={currentOver}
+            matchScenario={matchScenario}
+            //fieldSettings={fieldSettings}
+            //autoPositionMode={autoPositionMode}
+            isLive={isLive}
+            isMatchLive={isMatchLive}
+            loading={loading}
+             />
           </Grid>
         </Grid>
       )}
@@ -1711,7 +2194,9 @@ const stableFieldingPositions = React.useMemo(() => {
         <Grid container spacing ={3}>
           <Grid item xs={12}>
             <ChangePositions 
-            fieldingData={liveFieldingData}
+            fieldingData={changePositionData}
+            fieldingTeamKey={fieldingTeamKey}
+            currentInnings={currentInnings}
             isMatchLive={isMatchLive}
             overBall={overBall}
             onPositionUpdate={handlePositionChange}
@@ -1735,7 +2220,10 @@ const stableFieldingPositions = React.useMemo(() => {
       {activeTab === 4 && (
         <Grid container spacing={3}>
           <Grid item xs={12}>
-            <FieldingAnalysis />
+            <FieldingAnalysis
+            currentOver={currentOver}
+            matchScenario={matchScenario}
+            />
           </Grid>
         </Grid>
       )}
