@@ -192,8 +192,8 @@ const MatchAnalysis = () => {
 
         case 1: // Partnerships
           try {
-            const partnershipResponse = await axios.post('/api/cricket/matches/analysis/partnerships', analysisRequest);
-            setPartnershipData(partnershipResponse.data);
+            const partnershipResponse = await cricketAPI.getPartnershipAnalysis(selectedMatch);
+            setPartnershipData(partnershipResponse.data || []);
           } catch (err) {
             console.error('Error fetching partnership data:', err);
             setPartnershipData(mockPartnershipData);
@@ -213,8 +213,8 @@ const MatchAnalysis = () => {
 
         case 4: // Ball by Ball
           try {
-            const ballByBallResponse = await axios.post('/api/cricket/matches/analysis/ball-by-ball', analysisRequest);
-            setBallByBallData(ballByBallResponse.data);
+            const ballByBallResponse = await cricketAPI.getBallByBallData(selectedMatch);
+            setBallByBallData(ballByBallResponse.data || []);
           } catch (err) {
             console.error('Error fetching ball-by-ball data:', err);
             setBallByBallData(mockBallByBallData);

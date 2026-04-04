@@ -51,43 +51,58 @@ const LiveMatches = () => {
   const [editingMatch, setEditingMatch] = useState(null);
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
 
-  const [liveMatches, setLiveMatches] = useState([]);
+  const [allMatches, setAllMatches] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null); 
-  const [match, setMatch] = useState([]);
+  const [teams, setTeams] = useState([]); // real teams from backend for dropdown
+
+  // Normalize a backend CricketMatch into the shape the cards expect
+  const normalizeMatch = (m) => ({
+    id: m.id,
+    team1: m.team1?.name || m.team1Country || 'Team 1',
+    team2: m.team2?.name || m.team2Country || 'Team 2',
+    score1: m.score1 || (m.team1Score != null ? `${m.team1Score}/${m.team1Wickets ?? 0}` : '0/0'),
+    score2: m.score2 || (m.team2Score != null ? `${m.team2Score}/${m.team2Wickets ?? 0}` : '0/0'),
+    overs1: m.team1Overs ?? m.overs1 ?? 0,
+    overs2: m.team2Overs ?? m.overs2 ?? 0,
+    runRate1: m.team1Overs > 0 ? ((m.team1Score || 0) / m.team1Overs).toFixed(2) : 0,
+    runRate2: m.team2Overs > 0 ? ((m.team2Score || 0) / m.team2Overs).toFixed(2) : 0,
+    status: (m.matchStatus || 'DRAFT').toLowerCase(),
+    currentBatsmen: ['—', '—'],
+    currentBowler: '—',
+    recentBalls: [],
+    prediction: m.prediction ?? 50,
+    matchResult: m.matchResult || null,
+    winningTeam: m.winningTeam?.name || null,
+  });
+
+  const fetchAllMatches = async () => {
+    try {
+      setLoading(true);
+      const res = await cricketAPI.getMatches();
+      setAllMatches((res.data || []).map(normalizeMatch));
+    } catch (err) {
+      console.error('Failed to load matches', err);
+      setSnackbar({ open: true, message: 'Could not load matches from backend.', severity: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchTeams = async () => {
+    try {
+      const res = await cricketAPI.getTeams();
+      setTeams(res.data || []);
+    } catch (err) {
+      console.error('Failed to load teams', err);
+    }
+  };
 
   useEffect(() => {
-    cricketAPI.getLiveMatches()
-    .then(response => {
-      setLiveMatches(response.data);
-      setLoading(false);
-    })
-    .catch(err => {
-      console.error(err);
-      setError('Failed to load live matches');
-      setLoading(false);
-    });
-  },[]);
-
-  const [completedMatches, setCompletedMatches] = useState([]);
-  const [loadingCompleted, setLoadingCompleted] = useState(false);
-  
-  useEffect(() => {
-    const fetchCompletedMatches = async () => {
-      try{
-        setLoadingCompleted(true);
-        const res = await cricketAPI.getCompletedMatches();
-        console.log("Completed Matches API response:",res.data);
-        setCompletedMatches (res.data);
-      } catch (err) {
-        console.error('Failed to load completed matches',err);
-      } finally {
-        setLoadingCompleted(false);
-      }
-    };
-
-    fetchCompletedMatches();
+    fetchAllMatches();
+    fetchTeams();
   }, []);
+
+
 
       
 
@@ -108,89 +123,7 @@ const LiveMatches = () => {
     prediction: 50,
   });
 
-  // Sample data with different statuses
-  const [matches, setMatches] = useState([
-    {
-      id: 1,
-      team1: 'IND',
-      team2: 'AUS',
-      score1: '245/3',
-      score2: '189/7',
-      overs1: 42.3,
-      overs2: 38.1,
-      runRate1: 5.8,
-      runRate2: 4.9,
-      status: 'live',
-      currentBatsmen: ['V Kohli', 'R Sharma'],
-      currentBowler: 'P Cummins',
-      recentBalls: ['4', '1', 'W', '0', '6', '2'],
-      prediction: 72,
-    },
-    {
-      id: 2,
-      team1: 'ENG',
-      team2: 'NZ',
-      score1: '178/2',
-      score2: '156/5',
-      overs1: 32.5,
-      overs2: 29.3,
-      runRate1: 5.4,
-      runRate2: 5.3,
-      status: 'live',
-      currentBatsmen: ['J Root', 'J Bairstow'],
-      currentBowler: 'T Boult',
-      recentBalls: ['1', '0', '4', '2', '1', '0'],
-      prediction: 65,
-    },
-    {
-      id: 3,
-      team1: 'PAK',
-      team2: 'SA',
-      score1: '0/0',
-      score2: '0/0',
-      overs1: 0.0,
-      overs2: 0.0,
-      runRate1: 0.0,
-      runRate2: 0.0,
-      status: 'upcoming',
-      currentBatsmen: ['Batsman 1', 'Batsman 2'],
-      currentBowler: 'Bowler',
-      recentBalls: ['-', '-', '-', '-', '-', '-'],
-      prediction: 50,
-    },
-    {
-      id: 4,
-      team1: 'WI',
-      team2: 'SL',
-      score1: '280/8',
-      score2: '275/10',
-      overs1: 50.0,
-      overs2: 49.3,
-      runRate1: 5.6,
-      runRate2: 5.56,
-      status: 'completed',
-      currentBatsmen: ['-', '-'],
-      currentBowler: '-',
-      recentBalls: ['1', '2', 'W', '0', '4', '1'],
-      prediction: 100,
-    },
-    {
-      id: 5,
-      team1: 'BAN',
-      team2: 'AFG',
-      score1: '0/0',
-      score2: '0/0',
-      overs1: 0.0,
-      overs2: 0.0,
-      runRate1: 0.0,
-      runRate2: 0.0,
-      status: 'draft',
-      currentBatsmen: ['Player A', 'Player B'],
-      currentBowler: 'Player C',
-      recentBalls: ['-', '-', '-', '-', '-', '-'],
-      prediction: 50,
-    },
-  ]);
+
 
   const handleTabChange = (event, newValue) => {
     setActiveTab(newValue);
@@ -235,95 +168,81 @@ const LiveMatches = () => {
   };
 
   const handleSaveMatch = async () => {
-    try{
+    if (!matchForm.team1 || !matchForm.team2) {
+      setSnackbar({ open: true, message: 'Please select both teams.', severity: 'warning' });
+      return;
+    }
+    if (matchForm.team1 === matchForm.team2) {
+      setSnackbar({ open: true, message: 'Team 1 and Team 2 cannot be the same.', severity: 'warning' });
+      return;
+    }
+    try {
+      // ✅ Use correct field names that backend DTO expects
       const payload = {
-        team1: matchForm.team1,
-        team2: matchForm.team2,
+        team1Country: matchForm.team1,
+        team2Country: matchForm.team2,
         matchStatus: matchForm.status.toUpperCase(),
-        score1: matchForm.score1,
-        score2: matchForm.score2,
-        overs1: Number(matchForm.overs1),
-        overs2: Number(matchForm.overs2),
-        prediction: Number(matchForm.prediction,10) || 50,
+        score1: matchForm.score1 || '0/0',
+        score2: matchForm.score2 || '0/0',
+        overs1: Number(matchForm.overs1) || 0,
+        overs2: Number(matchForm.overs2) || 0,
+        prediction: Number(matchForm.prediction) || 50,
       };
-      console.log("Saving match to backend:",payload);
-      if(editingMatch){
-        await cricketAPI.updateMatch(editingMatch.id,payload);
-        setSnackbar({
-          open : true,
-          message : 'Match updated successfully!',
-          severity : 'success'
-        });
+      console.log('Saving match to backend:', payload);
+
+      if (editingMatch) {
+        // ✅ editingMatch is the ID number directly, not an object
+        await cricketAPI.updateMatch(editingMatch, payload);
+        setSnackbar({ open: true, message: 'Match updated successfully!', severity: 'success' });
       } else {
-        const res = await cricketAPI.addMatch(payload);
-        const savedMatch = res.data;
-        
-        console.log("Saved match response:",res);
-        const status = savedMatch.matchStatus;
-
-        if(status === "DRAFT"){
-          fetchMatchesByStatus("DRAFT", setDraftMatches);
-        }
-        else if(status === "UPCOMING"){
-          fetchMatchesByStatus("UPCOMING", setUpcomingMatches);
-        }
-        else if(status === "LIVE"){
-          fetchMatchesByStatus("LIVE", setLiveMatches);
-        }
-        // else if(status === "COMPLETED"){
-        //   fetchMatchesByStatus("COMPLETED", setCompletedMatches);
-        // }
-
-        setSnackbar({
-          open : true,
-          message : 'Match created successfully!',
-          severity : 'success'
-        }); 
+        await cricketAPI.addMatch(payload);
+        setSnackbar({ open: true, message: 'Match created successfully!', severity: 'success' });
       }
+
       handleCloseDialog();
+      // ✅ Reload all matches from backend after save
+      await fetchAllMatches();
+
     } catch (err) {
-      console.error("Save match failed",err);
-      setSnackbar({
-        open : true,
-        message : 'Failed to save match. Please try again.',
-        severity : 'error'
-      });
+      console.error('Save match failed', err);
+      const msg = err.response?.data?.message || err.response?.data || err.message || 'Unknown error';
+      setSnackbar({ open: true, message: `Failed to save match: ${msg}`, severity: 'error' });
     }
   };
 
-  const handleDeleteMatch = (id) => {
+  const handleDeleteMatch = async (id) => {
     if (window.confirm('Are you sure you want to delete this match?')) {
-      setMatches(matches.filter(m => m.id !== id));
-      setSnackbar({
-        open: true,
-        message: 'Match deleted successfully!',
-        severity: 'info'
-      });
+      try {
+        await cricketAPI.deleteMatch(id);
+        setAllMatches(prev => prev.filter(m => m.id !== id));
+        setSnackbar({ open: true, message: 'Match deleted successfully!', severity: 'info' });
+      } catch (err) {
+        console.error('Delete match failed:', err);
+        setSnackbar({ open: true, message: 'Failed to delete match.', severity: 'error' });
+      }
     }
   };
 
-  const handleStartMatch = (id) => {
-    setMatches(matches.map(m => 
-      m.id === id ? { ...m, status: 'live' } : m
-    ));
-    setSnackbar({
-      open: true,
-      message: 'Match started!',
-      severity: 'success'
-    });
+  const handleStartMatch = async (id) => {
+    try {
+      // Navigate to Match Management to run the full toss/start flow
+      setSnackbar({ open: true, message: 'Go to Match Management to start this match with a toss.', severity: 'info' });
+    } catch (err) {
+      console.error('Start match failed:', err);
+    }
   };
 
-  const handleCompleteMatch = (id) => {
-    const match = matches.find(m => m.id === id);
-    const winnerPrediction = match.prediction > 50 ? match.team1 : match.team2;
-    setMatches(matches.map(m => 
-      m.id === id ? { ...m, status: 'completed' } : m
-    ));
-    setSnackbar({
-      open: true,
-      message: `Match completed! ${winnerPrediction} wins!`,
-      severity: 'success'
-    });
+  const handleCompleteMatch = async (id) => {
+    if (window.confirm('Mark this match as completed?')) {
+      try {
+        await cricketAPI.completeMatch(id);
+        await fetchAllMatches();
+        setSnackbar({ open: true, message: 'Match marked as completed!', severity: 'success' });
+      } catch (err) {
+        console.error('Complete match failed:', err);
+        setSnackbar({ open: true, message: 'Failed to complete match: ' + (err.response?.data || err.message), severity: 'error' });
+      }
+    }
   };
 
   const getStatusColor = (status) => {
@@ -525,10 +444,10 @@ const LiveMatches = () => {
   );
 
   const filteredMatches = {
-    0: matches.filter(m => m.status === 'live'), // Live Matches
-    1: matches.filter(m => m.status === 'upcoming'), // Upcoming Matches
-    2: matches.filter(m => m.status === 'completed'), // Completed Matches
-    3: matches.filter(m => m.status === 'draft'), // Draft Matches
+    0: allMatches.filter(m => m.status === 'live'),
+    1: allMatches.filter(m => m.status === 'upcoming' || m.status === 'scheduled'),
+    2: allMatches.filter(m => m.status === 'completed'),
+    3: allMatches.filter(m => m.status === 'draft'),
   };
 
   const tabLabels = ['Live Matches', 'Upcoming Matches', 'Completed Matches', 'Draft Matches'];
@@ -568,24 +487,40 @@ const LiveMatches = () => {
         <DialogContent>
           <Grid container spacing={2} sx={{ mt: 1 }}>
             <Grid item xs={12} md={6}>
-              <TextField
-                fullWidth
-                label="Team 1"
-                name="team1"
-                value={matchForm.team1}
-                onChange={handleFormChange}
-                margin="normal"
-              />
+              <FormControl fullWidth margin="normal">
+                <InputLabel>Team 1</InputLabel>
+                <Select
+                  name="team1"
+                  value={matchForm.team1}
+                  onChange={handleFormChange}
+                  label="Team 1"
+                >
+                  {teams.length === 0 && (
+                    <MenuItem disabled>No teams found — add teams first</MenuItem>
+                  )}
+                  {teams.map(t => (
+                    <MenuItem key={t.id} value={t.name}>{t.name}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
             </Grid>
             <Grid item xs={12} md={6}>
-              <TextField
-                fullWidth
-                label="Team 2"
-                name="team2"
-                value={matchForm.team2}
-                onChange={handleFormChange}
-                margin="normal"
-              />
+              <FormControl fullWidth margin="normal">
+                <InputLabel>Team 2</InputLabel>
+                <Select
+                  name="team2"
+                  value={matchForm.team2}
+                  onChange={handleFormChange}
+                  label="Team 2"
+                >
+                  {teams.length === 0 && (
+                    <MenuItem disabled>No teams found — add teams first</MenuItem>
+                  )}
+                  {teams.filter(t => t.name !== matchForm.team1).map(t => (
+                    <MenuItem key={t.id} value={t.name}>{t.name}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
             </Grid>
             <Grid item xs={12} md={6}>
               <TextField
@@ -728,7 +663,7 @@ const LiveMatches = () => {
                 color="success"
                 startIcon={<PlayArrow />}
                 onClick={() => {
-                  const draftMatch = matches.find(m => m.status === 'draft');
+                  const draftMatch = allMatches.find(m => m.status === 'draft');
                   if (draftMatch) {
                     handleStartMatch(draftMatch.id);
                   } else {

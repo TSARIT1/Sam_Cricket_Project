@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import "./CricketHackathonLogin.css";
 
 export default function CricketHackathonLogin() {
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -38,7 +38,6 @@ export default function CricketHackathonLogin() {
   }, []);
 
   useEffect(() => {
-    // Simulate satellite connection progress
     const progressInterval = setInterval(() => {
       setSignalStrength(prev => {
         if (prev >= 100) {
@@ -54,29 +53,49 @@ export default function CricketHackathonLogin() {
   }, []);
 
   const validate = () => {
-    if (!email) return "SATELLITE AUTH: Email required for access";
-    if (!email.includes("@")) return "SECURITY PROTOCOL: Invalid email format";
+    if (!username) return "SATELLITE AUTH: Username required for access";
     if (!password) return "ENCRYPTION KEY: Password authentication needed";
     if (password.length < 6) return "SECURITY: Minimum 6 character password required";
     return "";
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const v = validate();
     if (v) return setError(v);
     setError("");
     setLoading(true);
-    
-    // Simulate satellite authentication
-    setTimeout(() => {
-      setLoading(false);
-      document.querySelector('.login-container').classList.add('access-granted');
+
+    try {
+      const response = await fetch("http://localhost:8080/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setError(data.error || "Authentication failed. Check credentials.");
+        setLoading(false);
+        return;
+      }
+
+      // Store user info in localStorage
+      localStorage.setItem("cricket_user", JSON.stringify(data));
+
+      // Animate "access granted" then redirect to dashboard
+      document.querySelector(".login-container").classList.add("access-granted");
       setTimeout(() => {
-        alert(`SATELLITE ACCESS GRANTED\nWelcome to CRICKET HACKATHON PORTAL, ${email}!\nSignal Strength: ${signalStrength}%`);
-      }, 1000);
-    }, 2500);
+        window.location.href = "/";
+      }, 800);
+
+    } catch (err) {
+      setError("Cannot reach server. Make sure the backend is running on port 8080.");
+      setLoading(false);
+    }
   };
+
 
   return (
     <div className="hackathon-portal">
@@ -177,15 +196,15 @@ export default function CricketHackathonLogin() {
           <form onSubmit={handleSubmit} className="access-form">
             <div className="input-group">
               <label className="login-label">
-                <span className="label-text">SATELLITE ACCESS ID</span>
+                <span className="label-text">USERNAME</span>
                 <span className="label-required">* ENCRYPTED</span>
               </label>
               <div className="input-wrapper">
                 <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="analyst@crickethackathon.sat"
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="your_username"
                   className="login-input"
                 />
                 <span className="input-icon">🛰️</span>

@@ -12,8 +12,6 @@ import MatchAnalysis from './pages/MatchAnalysis';
 import Reports from './pages/Reports';
 import FieldPositions from './pages/FieldPositions';
 import MatchManagement from './pages/MatchManagement';
-import EnhancedCricketSimulation from './pages/EnhancedCricketSimulation';
-import CricketHackathonLogin from "./pages/CricketHackathonLogin"; 
 
 import './App.css';
 
@@ -40,11 +38,7 @@ function App() {
       <CssBaseline />
       <AuthProvider>
         <Router>
-          {/* ✅ Standalone login route without Layout */}
           <Routes>
-            <Route path="/login" element={<CricketHackathonLogin />} />
-
-            {/* ✅ All other routes wrapped with Layout */}
             <Route
               path="/*"
               element={
@@ -58,7 +52,6 @@ function App() {
                     <Route path="/reports" element={<Reports />} />
                     <Route path="/field-positions" element={<FieldPositions />} />
                     <Route path="/match-management" element={<MatchManagement />} />
-                    {/* <Route path="/simulation" element={<EnhancedCricketSimulation enabled={true} />} /> */}
                   </Routes>
                 </Layout>
               }

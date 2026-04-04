@@ -273,7 +273,7 @@ const MatchManagement = () => {
   viewInnings, setViewInnings
 } = useMatch();
 
-  const {match, setMatch} = useState();
+  const [match, setMatch] = useState(null);
 
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
@@ -713,16 +713,26 @@ useEffect(() => {
   useEffect(() => {
   if (!Array.isArray(backendPlayers) || !team1 || !team2) return;
 
+  // Helper to match player to a team by team name or country (handles "IND" vs "India" etc.)
+  const matchesTeam = (player, teamConfig) => {
+    const teamName = teamConfig.name?.toLowerCase();
+    const teamCountry = teamConfig.country?.toLowerCase();
+    const playerTeam = player.team?.toLowerCase();
+    const playerCountry = player.country?.toLowerCase();
+    return playerTeam === teamName || playerTeam === teamCountry
+      || playerCountry === teamName || playerCountry === teamCountry;
+  };
+
   // Only initialize if empty
   setTeam1Players(prev =>
     prev.length === 0
-      ? backendPlayers.filter(player => player.country === team1.country)
+      ? backendPlayers.filter(player => matchesTeam(player, team1))
       : prev
   );
 
   setTeam2Players(prev =>
     prev.length === 0
-      ? backendPlayers.filter(player => player.country === team2.country)
+      ? backendPlayers.filter(player => matchesTeam(player, team2))
       : prev
   );
 
@@ -1116,16 +1126,19 @@ const fieldersArray = useMemo(() => {
     if (status === "OK" || response?.status === 200) {
       setBackendOnline(true);
       setConnectionRetries(0);
+      setCheckingBackend(false);
       return true;
     }
 
     setBackendOnline(false);
+    setCheckingBackend(false);
     return false;
 
   } catch (error) {
     console.error("Health check error:", error);
     setBackendOnline(false);
     setConnectionRetries(prev => prev + 1);
+    setCheckingBackend(false);
     return false;
   }
 }, [setBackendOnline, setConnectionRetries]);
@@ -1187,10 +1200,10 @@ const fieldersArray = useMemo(() => {
     setSnackbar({ open: true, message, severity });
   };
 
-  // Enhanced initialization
-//  useEffect(() => {
-//   loadBackendData();
-// }, [loadBackendData]);
+  // Enhanced initialization — check backend on mount
+  useEffect(() => {
+    checkBackendConnectivity();
+  }, [checkBackendConnectivity]);
 
 useEffect(() => {
   if (backendOnline) return;
@@ -1492,7 +1505,7 @@ const onSaveEditedBall = (updatedBall) => {
 //  const blockAutoSave = useRef(false);
   const handleEditBallSuccess = (updatedBall) => {
     setInningsData(prev => ({
-      ...prev, [viewInnings] : prev[viewInnings].map(ball => ball.id === updatedBall.id ? updatedball : ball)
+      ...prev, [viewInnings] : prev[viewInnings].map(ball => ball.id === updatedBall.id ? updatedBall : ball)
     }));
   };
 
@@ -2073,11 +2086,11 @@ const buildDeliveryFromOutcome = (outcome) => {
   // Enhanced match controls
   const startMatch = async () => {
   if (
-    !team1Players || team1Players.length < 2 ||
-    !team2Players || team2Players.length < 2
+    !team1Players || team1Players.length < 1 ||
+    !team2Players || team2Players.length < 1
   ) {
     showSnackbar(
-      'Please add at least 2 players to each team before starting',
+      'Please add at least 1 player to each team before starting',
       'error'
     );
     return;
@@ -2100,7 +2113,7 @@ const buildDeliveryFromOutcome = (outcome) => {
       team1State: matchConfig.teams.teamA.isInternational ? null: matchConfig.teams.teamA.state,
       team1IsInternational: matchConfig.teams.teamA.isInternational,
       team2Country: matchConfig.teams.teamB.country,
-      team2State: matchConfig.teams.teamB.isInternational ? null: matchConfig.team.teamB.state,
+      team2State: matchConfig.teams.teamB.isInternational ? null: matchConfig.teams.teamB.state,
       team2IsInternational: matchConfig.teams.teamB.isInternational,
     };
 
@@ -2947,7 +2960,7 @@ const projectedChip = ballChip > 0 ? Math.round((runsChip / ballChip) * MAX_BALL
                 </Table>
               </TableContainer>
 
-              {matchConfig.teams[team].players.length === 0 && (
+              {(team === 'teamA' ? team1Players : team2Players).length === 0 && matchConfig.teams[team].players.length === 0 && (
                 <Typography color="text.secondary" sx={{ textAlign: 'center', py: 3 }}>
                   No players added yet
                 </Typography>

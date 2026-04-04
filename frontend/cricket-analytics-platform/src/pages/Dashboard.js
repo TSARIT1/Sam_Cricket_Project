@@ -47,6 +47,7 @@ const Dashboard = () => {
       analysisAccuracy: 98
     }
   });
+  const [chartMatch, setChartMatch] = useState(null); // which match the run-rate chart is for
 
   const API_BASE_URL = 'http://localhost:8080/api/cricket';
 
@@ -74,7 +75,28 @@ const Dashboard = () => {
       // Process data for dashboard
       const playerDistribution = processPlayerDistribution(players);
       const teamStats = processTeamStats(teams, matches);
-      const performanceData = generatePerformanceData(matches);
+      // Try to load run-rate data from the most recent live/completed match
+      const liveOrCompleted = matches
+        .filter(m => ['LIVE','INNINGS1','INNINGS2','INNINGS_BREAK','COMPLETED'].includes(m.matchStatus))
+        .sort((a, b) => (b.id - a.id)); // newest first
+
+      let performanceData = [];
+      if (liveOrCompleted.length > 0) {
+        const latestMatch = liveOrCompleted[0];
+        setChartMatch(latestMatch);
+        try {
+          const rrRes = await axios.get(`${API_BASE_URL}/matches/${latestMatch.id}/runrate`);
+          const rrData = rrRes.data || [];
+          performanceData = rrData.map(d => ({
+            over: `Over ${d.over ?? d.overNumber ?? d.overNum}`,
+            runs: d.cumulativeRuns ?? d.totalRuns ?? d.runs ?? 0,
+            runRate: parseFloat((d.runRate ?? d.currentRunRate ?? 0).toFixed(2)),
+          }));
+        } catch {
+          // run-rate API failed — leave chart empty
+          performanceData = [];
+        }
+      }
 
       setDashboardData({
         performanceData,
@@ -176,20 +198,8 @@ const Dashboard = () => {
     });
   };
 
-  const generatePerformanceData = (matches) => {
-    // Generate sample performance data based on recent matches
-    // In a real app, this would come from ball-by-ball data
-    const recentMatches = matches.slice(-5);
-    const performanceData = [];
-
-    for (let i = 1; i <= 10; i++) {
-      const over = i * 5;
-      const runs = Math.floor(Math.random() * 50) + 20 + (i * 10);
-      performanceData.push({ over, runs });
-    }
-
-    return performanceData;
-  };
+  // Kept only as fallback — chart now uses real API data above
+  const generatePerformanceData = () => [];
 
   const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042'];
 

@@ -720,6 +720,7 @@ const EnhancedCricketSimulation = ({enabled, onBack}) => {
   const [currentCamera, setCurrentCamera] = useState('main');
   const [playerAnimations, setPlayerAnimations] = useState({});
   const [matchSpeed, setMatchSpeed] = useState(2000);
+  const [showTrajectory, setShowTrajectory] = useState(true);
 
   // Sound manager
   const soundManagerRef = useRef(new SoundManager());

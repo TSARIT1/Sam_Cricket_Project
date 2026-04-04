@@ -78,7 +78,6 @@ export const cricketAPI = {
   searchTeams: (query) => api.get('/teams/search', { params: { query } }),
 
   // Match endpoints
-  getLiveMatches: () => api.get('/matches/live'),
   getMatches: () => api.get('/matches'),
   getMatch: (id) => api.get(`/matches/${id}`),
   createMatch: (match) => api.post('/matches', match),
